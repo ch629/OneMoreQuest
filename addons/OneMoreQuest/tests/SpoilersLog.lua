@@ -480,28 +480,208 @@ test("pooled best label is measured after clearing its previous width", function
     expectEqual(width, 80, "full best label width allocated after reuse")
 end)
 
-test("quest row draws its winning spec icon or the legacy fallback", function()
+test("quest row puts its winning profile and upgrade mark beside the title without crowding other marks", function()
     local ns, state = createAddon()
     setQuest(state, 101, false)
     openWindow(ns)
     local canvas = ns.Log.getListCanvas()
-    local framed, fallback = nil, false
-    local addFramedIcon, addText = canvas.addFramedIcon, canvas.addText
-    canvas.addFramedIcon = function(self, x, y, size, texture, ...)
-        framed = texture
-        return addFramedIcon(self, x, y, size, texture, ...)
+    local icons, texts, buttons = {}, {}, {}
+    local place = ns.Widgets.place
+    ns.Widgets.place = function(region, point, relativeTo, relativePoint, x, y)
+        for _, entry in ipairs(texts) do
+            if entry.fontString == region then
+                entry.x = x
+            end
+        end
+        return place(region, point, relativeTo, relativePoint, x, y)
     end
-    canvas.addText = function(self, text, ...)
-        fallback = fallback or text == "+"
-        return addText(self, text, ...)
+    local addIcon, addText, addButton, addFramedIcon =
+        canvas.addIcon, canvas.addText, canvas.addButton, canvas.addFramedIcon
+    canvas.addIcon = function(self, x, y, size, texture, color, level, coords)
+        icons[#icons + 1] = { x = x, size = size, texture = texture, coords = coords }
+        return addIcon(self, x, y, size, texture, color, level, coords)
     end
-    local line = { title = "Quest", level = 10, rewardUpgrade = { row = { icon = "winning-spec" } } }
-    ns.LogList.addListQuest(0, 101, line)
-    expectEqual(framed, "winning-spec", "row displays the winning profile")
-    expectEqual(fallback, false, "icon replaces legacy plus")
+    canvas.addText = function(self, text, x, y, options)
+        local height, width, fontString = addText(self, text, x, y, options)
+        local visible =
+            tostring(text):gsub("|T.-|t", "XX"):gsub("|A.-|a", "XX"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        width = #visible * 6
+        local entry = { text = text, x = x, width = options.width, drawnWidth = width, fontString = fontString }
+        texts[#texts + 1] = entry
+        return height, width, fontString
+    end
+    canvas.addButton = function(self, ...)
+        local button = addButton(self, ...)
+        buttons[#buttons + 1] = button
+        return button
+    end
+    canvas.addFramedIcon = function()
+        error("quest upgrade must not have an item frame")
+    end
+    local line = {
+        title = "Quest",
+        level = 10,
+        itemTexture = "quest-item",
+        chainText = "2/3",
+        partyCount = 2,
+        rewardUpgrade = { row = { icon = "winning-spec" } },
+    }
+    local function draw()
+        canvas:clear()
+        icons, texts, buttons = {}, {}, {}
+        ns.LogList.addListQuest(0, 101, line)
+        canvas:finish(50)
+    end
+    local function findIcon(texture)
+        for _, icon in ipairs(icons) do
+            if icon.texture == texture then
+                return icon
+            end
+        end
+    end
+    local function findText(text)
+        for _, entry in ipairs(texts) do
+            if entry.text == text then
+                return entry
+            end
+        end
+    end
+    draw()
+    local title, profile = texts[#texts], findIcon("winning-spec")
+    local chevron = findIcon(ns.LogStyle.MEDIA .. "ChevronDown")
+    expectEqual(profile.size, 12, "profile keeps its size")
+    expectEqual(profile.x, title.x + math.min(title.drawnWidth, title.width) + 4, "profile follows the short title")
+    expectEqual(chevron.x, profile.x + 14, "chevron follows the profile")
+    expectEqual(chevron.coords[3], 1, "chevron points up")
+    expectEqual(findIcon("quest-item") ~= nil, true, "item mark remains")
+    expectEqual(findText("2/3") ~= nil, true, "chain mark remains")
+    expectEqual(findText("2") ~= nil, true, "party count remains")
+    expectEqual(buttons[#buttons].data, 101, "row remains clickable")
+    expectEqual(buttons[#buttons].isQuestRow, true, "row remains available to gamepad")
+    line.title = string.rep("Long quest title ", 30)
+    draw()
+    title, profile = texts[#texts], findIcon("winning-spec")
+    expectEqual(profile.x, title.x + math.min(title.drawnWidth, title.width) + 4, "profile follows truncated title")
+    expectEqual(
+        profile.x + 22 <= findIcon(ns.LogStyle.MEDIA .. "GlyphPlayers").x,
+        true,
+        "long title clears closest party mark"
+    )
     line.rewardUpgrade.row.icon = nil
-    ns.LogList.addListQuest(0, 101, line)
-    expectEqual(fallback, true, "missing profile icon keeps legacy plus")
+    draw()
+    expectEqual(findText("+") ~= nil, true, "missing profile icon keeps legacy plus")
+    expectEqual(findIcon(ns.LogStyle.MEDIA .. "ChevronDown"), nil, "fallback has no chevron")
+    line.rewardUpgrade.row = nil
+    draw()
+    expectEqual(findText("+"), nil, "pending winner clears fallback")
+    expectEqual(findIcon("winning-spec"), nil, "pending winner clears profile")
+    line.rewardUpgrade = nil
+    draw()
+    expectEqual(findText("+"), nil, "disabled or hidden upgrades draw no marker")
+    expectEqual(findIcon(ns.LogStyle.MEDIA .. "ChevronDown"), nil, "pooled chevron is not redrawn")
+    local groupInfo, voiceState = ns.QuestState.getGroupInfo, ns.QuestText.getVoiceState
+    ns.QuestState.getGroupInfo = function()
+        return { size = 3 }
+    end
+    ns.QuestText.getVoiceState = function()
+        return "playing"
+    end
+    line.title = "Short"
+    line.titleMark = ns.Widgets.getDungeonMarkup()
+    line.rewardUpgrade = { row = { icon = "winning-spec" } }
+    line.canShareWithParty = true
+    draw()
+    title, profile = findText("[10+] Short"), findIcon("winning-spec")
+    local suffix
+    for _, entry in ipairs(texts) do
+        if entry.text:find("GlyphPlayers", 1, true) then
+            suffix = entry
+        end
+    end
+    expectEqual(profile.x, title.x + title.drawnWidth + 4, "profile immediately follows group quest title")
+    expectEqual(
+        suffix ~= nil and suffix.text:find(line.titleMark, 1, true) ~= nil,
+        true,
+        "group and dungeon marks remain"
+    )
+    expectEqual(suffix.x, profile.x + 26, "group and dungeon marks follow upgrade")
+    line.title = string.rep("Long quest title ", 30)
+    draw()
+    profile = findIcon("winning-spec")
+    for _, entry in ipairs(texts) do
+        if entry.text:find("GlyphPlayers", 1, true) then
+            suffix = entry
+        end
+    end
+    expectEqual(suffix.x, profile.x + 26, "long title keeps marks after upgrade")
+    expectEqual(
+        suffix.x + suffix.drawnWidth <= findIcon(ns.QuestText.VOICE_ICON).x,
+        true,
+        "marks clear closest voice control"
+    )
+    line.rewardUpgrade.row.icon = nil
+    draw()
+    expectEqual(findText("+") ~= nil, true, "group quest retains iconless fallback")
+    line.rewardUpgrade = nil
+    draw()
+    expectEqual(findIcon("winning-spec"), nil, "pooled profile clears on group quest")
+    expectEqual(findIcon(ns.LogStyle.MEDIA .. "ChevronDown"), nil, "pooled chevron clears on group quest")
+    expectEqual(
+        findText(ns.Widgets.formatQuestTitle(10, line.title, { size = 3 }) .. " " .. line.titleMark) ~= nil,
+        true,
+        "no-upgrade group formatting is unchanged"
+    )
+    local listWidth = canvas.width
+    canvas.width = 150
+    line.rewardUpgrade = { row = { icon = "winning-spec" } }
+    draw()
+    expectEqual(findIcon("winning-spec"), nil, "no upgrade icon overlaps controls when the row is too narrow")
+    expectEqual(
+        findText(ns.Widgets.formatQuestTitle(10, line.title, { size = 3 }) .. " " .. line.titleMark) ~= nil,
+        true,
+        "narrow fallback restores the original combined title"
+    )
+    line.title = ""
+    line.itemTexture, line.chainText, line.partyCount, line.canShareWithParty = nil, nil, nil, false
+    ns.QuestText.getVoiceState = function()
+        return "idle"
+    end
+    local bothMarks = line.titleMark
+    local function assertNarrowFallback(group, dungeon, label)
+        ns.QuestState.getGroupInfo = function()
+            return group
+        end
+        line.titleMark = dungeon and bothMarks or nil
+        local original = ns.Widgets.formatQuestTitle(10, line.title, group)
+        if line.titleMark then
+            original = original .. " " .. line.titleMark
+        end
+        local visible = original:gsub("|T.-|t", "XX"):gsub("|A.-|a", "XX"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        canvas.width = 10 + #visible * 6 + 4 + 10
+        draw()
+        title = findText(original)
+        if title then
+            expectEqual(title.drawnWidth <= title.width, true, label .. " fits in restored title")
+            expectEqual(findIcon("winning-spec"), nil, label .. " restored without upgrade")
+        else
+            local mark =
+                findText(group and ns.Widgets.formatGroup(group) .. (dungeon and " " .. bothMarks or "") or bothMarks)
+            expectEqual(mark ~= nil, true, label .. " stays in a separate suffix")
+            expectEqual(findIcon("winning-spec") ~= nil, true, label .. " stays after upgrade")
+        end
+    end
+    assertNarrowFallback({ size = 3 }, false, "group mark")
+    assertNarrowFallback(nil, true, "dungeon mark")
+    assertNarrowFallback({ size = 3 }, true, "combined marks")
+    ns.QuestState.getGroupInfo = function()
+        return { size = 3 }
+    end
+    canvas.width = listWidth
+    draw()
+    expectEqual(findIcon("winning-spec") ~= nil, true, "pooled icon returns after a narrow row")
+    ns.QuestState.getGroupInfo, ns.QuestText.getVoiceState = groupInfo, voiceState
+    ns.Widgets.place = place
+    canvas.addIcon, canvas.addText, canvas.addButton, canvas.addFramedIcon = addIcon, addText, addButton, addFramedIcon
 end)
 
 test("quest row upgrade tooltip follows visible marks and safe ownership through redraws", function()
@@ -671,19 +851,35 @@ test("quest row upgrade tooltip follows visible marks and safe ownership through
     ns.Spoilers.setChoice("rewards", "shown")
 
     local width = canvas.width
+    local markerVisible = false
+    local addIcon, addText = canvas.addIcon, canvas.addText
+    canvas.addIcon = function(self, x, y, size, texture, ...)
+        markerVisible = markerVisible or texture == "winning-spec"
+        return addIcon(self, x, y, size, texture, ...)
+    end
+    canvas.addText = function(self, text, ...)
+        markerVisible = markerVisible or text == "+"
+        return addText(self, text, ...)
+    end
     local function checkRow(line, rowWidth, marked, label)
         canvas:clear()
         canvas.width = rowWidth
+        markerVisible = false
         ns.LogList.addListQuest(0, 101, line)
         local row = questRow(101)
+        expectEqual(markerVisible, marked, label .. " marker visibility")
         expectEqual(row.handleEnter == ns.LogActions.handleUpgradeQuestEnter, marked, label)
     end
     checkRow({ title = "Quest", level = 1 }, width, false, "unmarked row has no upgrade handler")
     checkRow({ title = "Quest", level = 1, rewardUpgrade = {} }, width, false, "pending upgrade has no handler")
     checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, width, true, "fallback has a handler")
     checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 35, false, "clipped fallback has no handler")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 41, false, "fallback below boundary")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 42, true, "fallback above boundary")
     upgrade.row.icon = "winning-spec"
     checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 35, false, "clipped icon has no handler")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 50, false, "icon below boundary")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 51, true, "icon above boundary")
     local reused = questRow(101)
     canvas:clear()
     local left = false
@@ -696,6 +892,7 @@ test("quest row upgrade tooltip follows visible marks and safe ownership through
     expectEqual(owner, nil, "reused control retains the normal tooltip behavior")
     expectEqual(left, true, "reused control invokes its leave handler")
     canvas.width = width
+    canvas.addIcon, canvas.addText = addIcon, addText
     GameTooltip.AddLine, GameTooltip.SetOwner, GameTooltip.GetOwner, GameTooltip.Hide =
         addLine, setOwner, getOwner, hide
     GameTooltip.IsShown, GameTooltip.NumLines = isShown, numLines
@@ -710,11 +907,11 @@ test("crowded quest rows keep the upgrade mark clear of their other controls", f
     local canvas = ns.Log.getListCanvas()
     canvas:clear()
     canvas.width = 300
-    local framed, controls = nil, {}
-    local addFramedIcon, addButton = canvas.addFramedIcon, canvas.addButton
-    canvas.addFramedIcon = function(self, x, y, size, texture, ...)
-        framed = { left = x - 2, right = x + size + 2, texture = texture }
-        return addFramedIcon(self, x, y, size, texture, ...)
+    local icons, controls = {}, {}
+    local addIcon, addButton = canvas.addIcon, canvas.addButton
+    canvas.addIcon = function(self, x, y, size, texture, ...)
+        icons[texture] = { left = x, right = x + size }
+        return addIcon(self, x, y, size, texture, ...)
     end
     canvas.addButton = function(self, x, y, width, height, ...)
         controls[#controls + 1] = { left = x, right = x + width }
@@ -733,13 +930,20 @@ test("crowded quest rows keep the upgrade mark clear of their other controls", f
         canShareWithParty = true,
         rewardUpgrade = { row = { icon = "winning-spec" } },
     })
-    expectEqual(framed.texture, "winning-spec", "crowded row draws its upgrade icon")
+    local profile, chevron = icons["winning-spec"], icons[ns.LogStyle.MEDIA .. "ChevronDown"]
+    expectEqual(profile ~= nil, true, "crowded row draws its upgrade icon")
+    expectEqual(chevron ~= nil, true, "crowded row draws its upgrade chevron")
+    expectEqual(profile.right <= chevron.left, true, "chevron clears the profile")
     expectEqual(#controls, 4, "tracking, sharing, voice, and row buttons are drawn")
-    for index = 1, #controls - 1 do
-        expectEqual(controls[index].right <= framed.left, true, "control does not cover the upgrade icon")
-    end
+    expectEqual(controls[1].right <= profile.left, true, "tracking clears the profile")
+    expectEqual(chevron.right <= controls[2].left, true, "chevron clears sharing")
+    expectEqual(chevron.right <= controls[3].left, true, "chevron clears voice")
     local row = canvas.pools.buttons[canvas.pools.buttons.usedCount]
+    expectEqual(controls[4].left <= profile.left and controls[4].right >= chevron.right, true, "row covers both marks")
+    expectEqual(controls[4].left, 2, "row hover starts at the left edge")
+    expectEqual(controls[4].right, canvas.width - 2, "row hover reaches the right edge")
     expectEqual(row.handleEnter == ns.LogActions.handleUpgradeQuestEnter, true, "crowded row has the upgrade handler")
+    canvas.addIcon, canvas.addButton = addIcon, addButton
 end)
 
 test("reward tooltip shows raw main and off-spec score differences", function()
