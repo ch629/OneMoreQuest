@@ -59,6 +59,8 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 **Fixed**
 
+- A second row of rewards no longer peeks out under the first before you scroll.
+- The mouse wheel over a quest's rewards scrolls its page too, so more reward choices can rise into view.
 - With EllesmereUI's nameplates, the quest lines under a creature's health bar no longer lie over its cast bar: while the creature casts they move under the cast bar, and back when it is done. Thanks to IceSentry for the report.
 - In the gamepad interface, a click on a quest, a zone or a place turns the open map to it again (outside a fight). The map is turned by the game itself, so the controller's actions keep working.
 - The quest window no longer fades under your mouse: when the map fades as you move, the window stays solid while the mouse is over it, so a quest can be read on the way.

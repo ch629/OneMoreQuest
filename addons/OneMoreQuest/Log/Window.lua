@@ -1088,7 +1088,7 @@ local function createPageSide(pageLeft)
     State.detail.frame:SetPoint("BOTTOMLEFT", State.frame, "BOTTOMLEFT", pageLeft, BAR_HEIGHT + 2)
 
     State.pageHeader = createPageHeader(State.frame, pageLeft)
-    State.rewardsBlock = createRewardsBlock(State.frame, pageLeft)
+    State.rewardsBlock = createRewardsBlock(State.frame, pageLeft, State.detail)
     State.detail.handleScroll = followPageScroll
     -- The scroll bar runs the full height of the page beside it, from under the tabs down to the buttons,
     -- whatever the header and the rewards take from the scrolling part
