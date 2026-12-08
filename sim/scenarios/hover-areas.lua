@@ -221,12 +221,44 @@ for _, area in ipairs(drawnAreas) do
     end
 end
 expect(isHovered, "a bare part of an area on the map to hover")
-local square = drawnSquares[1]
-expect(square ~= nil and square.questId ~= nil, "the map's spawn marks know their quest")
+-- World.list uses unordered tables; choose a mark whose centre cannot hit another quest's mark.
+local square
+for _, candidate in ipairs(drawnSquares) do
+    local mapX, mapY = candidate.x / (drawn.width * drawn.scale), candidate.y / (drawn.height * drawn.scale)
+    local isClear = candidate.questId ~= nil and mapX >= 0 and mapX <= 1 and mapY >= 0 and mapY <= 1
+    for _, other in ipairs(drawnSquares) do
+        if
+            other.questId
+            and other.questId ~= candidate.questId
+            and (other.x - candidate.x) ^ 2 + (other.y - candidate.y) ^ 2 <= ((other.radius or 4) + 2) ^ 2
+        then
+            isClear = false
+        end
+    end
+    for _, rect in ipairs(addon.MapMarks.getForeignPins(drawn.map:GetCanvas())) do
+        if
+            candidate.x >= rect.left
+            and candidate.x <= rect.right
+            and candidate.y >= rect.top
+            and candidate.y <= rect.bottom
+        then
+            isClear = false
+        end
+    end
+    if isClear then
+        local x, y = mapPoint(mapX, mapY)
+        hover({ x = x, y = y })
+        wait(0.2)
+        if drawn.map.ScrollContainer:IsMouseOver() and not addon.MapHover.isOverPin(G.GetMouseFoci()[1]) then
+            square = candidate
+            break
+        end
+    end
+end
+expect(square ~= nil, "a hoverable map spawn mark knows its quest")
 if square then
-    local x, y = mapPoint(square.x / (drawn.width * drawn.scale), square.y / (drawn.height * drawn.scale))
-    hover({ x = x, y = y })
-    wait(0.2)
+    local quests = addon.MapHover.getMapQuests()
+    expect(quests[1] and quests[1].questId == square.questId, "map spawn mark: hover finds its quest")
     local lines = getTooltipLines()
     expect(hasTitle(lines, square.questId), "map spawn mark: its quest's title (" .. table.concat(lines, " | ") .. ")")
     saveScene("map-spawn-tooltip")
