@@ -31,7 +31,10 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
         return kind .. ":" .. index .. ":" .. suffix
     end
     local links, callback, subscriptions, calls = {}, nil, 0, 0
-    local lines, pending, pendingLink = { { icon = 123 }, { icon = "spec-two" }, { icon = "spec-three" } }, false, nil
+    local lines, pending, pendingLink =
+        { { icon = 123 }, { icon = "spec-two", label = "Fury" }, { icon = "spec-three", label = "Protection" } },
+        false,
+        nil
     local scores = {
         [1] = { ["reward:1:suffix"] = 0.5, ["choice:1:suffix"] = 0.1, ["choice:2:suffix"] = 0.2 },
         [2] = { ["choice:1:suffix"] = 0.1, ["choice:2:suffix"] = 0.3 },
@@ -61,7 +64,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     ForeverLevelingBiS_API.version = 5
     lines = nil
     expectEqual(ns.RewardUpgrades.get(201), nil, "login not ready")
-    lines = { { icon = 123 }, { icon = "spec-two" }, { icon = "spec-three" } }
+    lines = { { icon = 123 }, { icon = "spec-two", label = "Fury" }, { icon = "spec-three", label = "Protection" } }
     local result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, "choice:2", "choice ranked apart from bigger guaranteed reward")
     expectEqual(result.items["reward:1"].gain, 0.5, "guaranteed upgrade")
@@ -123,6 +126,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     expectEqual(result.best, "choice:1", "largest upgrade across offspecs")
     expectEqual(result.items["choice:2"].line, 2, "offspec line")
     expectEqual(result.items["choice:1"].line, 3, "strongest offspec line for each item")
+    expectEqual(result.items["choice:1"].label, "Protection", "strongest offspec label")
     pendingLink = "choice:1:suffix:3"
     callback()
     expectEqual(ns.RewardUpgrades.get(201).best, nil, "later pending offspec withholds best")
@@ -193,6 +197,15 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     local beforeScoreRedraw = refreshes
     callback()
     expectEqual(refreshes, beforeScoreRedraw + 1, "changed gear score redraws")
+    lines[2].label = "|cffff0000Fury|r"
+    local beforeLabelRedraw = refreshes
+    callback()
+    expectEqual(refreshes, beforeLabelRedraw + 1, "label-only change redraws")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:2"].label, "|cffff0000Fury|r", "updated label retained")
+    lines[2].label = {}
+    callback()
+    expectEqual(refreshes, beforeLabelRedraw + 2, "missing label change redraws")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:2"].label, nil, "malformed label uses generic text")
     ns.Integrations.setEnabled("ForeverLevelingBiS", false)
     local before = refreshes
     callback()
@@ -226,6 +239,77 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     before = refreshes
     callback()
     expectEqual(refreshes, before, "stopped callback inert")
+    ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
+test("reward upgrades redraw when spec lines become ready", function()
+    local ns = createAddon()
+    local lines, changed, retry, redraws = nil, nil, nil, 0
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return "item:42"
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return lines
+        end,
+        OnChanged = function(callback)
+            changed = callback
+        end,
+        GetGain = function()
+            return 0.2
+        end,
+    }
+    ns.isLoggedIn = true
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    local after = C_Timer.After
+    C_Timer.After = function(_, callback)
+        retry = callback
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "specs not yet ready")
+    ns.handleEvent(nil, "QUEST_LOG_UPDATE")
+    lines = { {} }
+    changed()
+    expectEqual(type(retry), "function", "spec readiness schedules a recheck")
+    retry()
+    expectEqual(redraws, 1, "spec readiness redraws without a manual read")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "upgrade appears")
+    lines = {}
+    changed()
+    retry()
+    expectEqual(redraws, 2, "empty specs remove the displayed upgrade")
+    ns.handleEvent(nil, "QUEST_LOG_UPDATE")
+    lines = { {} }
+    changed()
+    retry()
+    expectEqual(redraws, 3, "restored specs redraw the upgrade again")
+    lines = nil
+    changed()
+    retry()
+    expectEqual(redraws, 4, "unavailable specs remove the displayed upgrade")
+    lines = { {} }
+    changed()
+    retry()
+    expectEqual(redraws, 5, "specs recover after becoming unavailable")
+    C_Timer.After = after
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
 
@@ -878,15 +962,138 @@ test("pending reward completion redraws through quest and item events", function
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     ns.RewardUpgrades.get(201)
     before = redraws
-    local delay, slow
+    local retryComparison
     C_Timer.After = function(seconds, callback)
-        delay, slow = seconds, callback
+        if seconds == 0 then
+            retryComparison = callback
+        end
     end
     ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 42, true)
-    expectEqual(delay > 0, true, "overlapping reward and compared item uses the slow redraw")
+    expectEqual(type(retryComparison), "function", "overlapping reward and comparison schedules a retry")
     pending = false
     C_Timer.After = after
-    slow()
-    expectEqual(redraws, before + 1, "slow redraw sees the completed comparison")
+    retryComparison()
+    expectEqual(redraws, before + 1, "deferred retry sees the completed comparison")
+    ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
+test("item data completion retries pending rewards and comparison scores", function()
+    local ns = createAddon()
+    local link, waiting, requested, retry, redraws = nil, true, 0, nil, 0
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return link
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function()
+            return waiting and nil or 0.2, waiting
+        end,
+    }
+    ns.Prices.requestItem = function(itemId)
+        expectEqual(itemId, 42, "request the missing reward")
+        requested = requested + 1
+    end
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    local after = C_Timer.After
+    C_Timer.After = function(_, callback)
+        retry = callback
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "missing reward starts pending")
+    expectEqual(requested, 1, "missing reward requested once")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 42, false)
+    expectEqual(retry, nil, "failed reward completion does not retry")
+    link = "item:42"
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 42, true)
+    expectEqual(type(retry), "function", "reward completion schedules a retry")
+    retry()
+    expectEqual(redraws, 0, "comparison still pending")
+    expectEqual(requested, 1, "comparison-only pending does not request the reward")
+    retry = nil
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, false)
+    expectEqual(retry, nil, "failed comparison completion does not retry")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+    expectEqual(type(retry), "function", "comparison completion schedules a retry")
+    waiting = false
+    retry()
+    expectEqual(redraws, 1, "comparison completion redraws")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "resolved upgrade appears")
+    expectEqual(requested, 1, "loaded reward was not requested again")
+    C_Timer.After = after
+    ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
+test("synchronous reward completion finds the pending snapshot", function()
+    local ns = createAddon()
+    local link, retry, requests, redraws = nil, nil, 0, 0
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return link
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function()
+            return 0.2
+        end,
+    }
+    ns.Prices.requestItem = function()
+        requests = requests + 1
+        link = "item:42"
+        ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 42, true)
+    end
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    local after = C_Timer.After
+    C_Timer.After = function(_, callback)
+        retry = callback
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "first evaluation is pending")
+    expectEqual(requests, 1, "missing item requested")
+    expectEqual(type(retry), "function", "synchronous completion sees the snapshot")
+    retry()
+    expectEqual(redraws, 1, "synchronous completion redraws")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "completed reward is shown")
+    C_Timer.After = after
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)

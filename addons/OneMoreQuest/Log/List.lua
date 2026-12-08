@@ -7,6 +7,16 @@ local List, QuestPage, QuestsTab, AvailableTab, SettingsView, Window =
     ns.LogList, ns.LogQuestPage, ns.LogQuestsTab, ns.LogAvailableTab, ns.LogSettingsView, ns.LogWindow
 local handleQuestEnter, handleQuestLeave, selectQuest, selectZone, toggleTracked =
     Actions.handleQuestEnter, Actions.handleQuestLeave, Actions.selectQuest, Actions.selectZone, Actions.toggleTracked
+local canvasButtonLeave
+
+local function handleListButtonLeave(button)
+    if button.handleEnter == Actions.handleUpgradeQuestEnter then
+        Actions.hideUpgradeQuestTooltip(button)
+        handleQuestLeave()
+    else
+        canvasButtonLeave(button)
+    end
+end
 local selectedQuestIds = State.selectedQuestIds
 local CHAIN_ICON, COLORS, DOT, DUNGEON_NAME, MEDIA, READY_ICON =
     Style.CHAIN_ICON, Style.COLORS, Style.DOT, Style.DUNGEON_NAME, Style.MEDIA, Style.READY_ICON
@@ -821,20 +831,27 @@ end
 ---The marks at the row's right, from the edge in: the quest's item, its chain step, the party on it, the offer to
 ---share it, its narration.
 ---@return number right Where the title must end
-local function addRowMarks(y, questId, line)
+local function addRowMarks(y, questId, line, left)
     local right = State.list.width - 10
+    local hasUpgradeMark = false
     if line.rewardUpgrade and line.rewardUpgrade.row then
         if line.rewardUpgrade.row.icon then
-            right = right - 20
-            State.list:addFramedIcon(right + 2, y + 6, 12, line.rewardUpgrade.row.icon, 3)
+            hasUpgradeMark = right - 20 >= left and right - 4 <= State.list.width
+            if hasUpgradeMark then
+                right = right - 20
+                State.list:addFramedIcon(right + 2, y + 6, 12, line.rewardUpgrade.row.icon, 3)
+            end
         else
-            right = right - 17
-            State.list:addText("+", right, y + 4, {
-                font = "GameFontNormal",
-                color = COLORS.green,
-                width = 14,
-                isSingleLine = true,
-            })
+            hasUpgradeMark = right - 17 >= left and right - 3 <= State.list.width
+            if hasUpgradeMark then
+                right = right - 17
+                State.list:addText("+", right, y + 4, {
+                    font = "GameFontNormal",
+                    color = COLORS.green,
+                    width = 14,
+                    isSingleLine = true,
+                })
+            end
         end
     end
     if line.itemTexture then
@@ -852,7 +869,7 @@ local function addRowMarks(y, questId, line)
     if line.canShareWithParty then
         right = addShareOffer(right, y, questId)
     end
-    return addVoiceButton(right, y, questId)
+    return addVoiceButton(right, y, questId), hasUpgradeMark
 end
 
 ---The line under the title: what the quest is worth, quietly at its right, and what the row says of the quest
@@ -909,7 +926,7 @@ local function addListQuest(y, questId, line)
         State.list:addRect(width - 5, y, 3, height, COLORS.gold, 2) -- the tracker's active quest: a gold bar down the row's right edge
     end
     local left = addRowLead(y, questId, line)
-    local right = addRowMarks(y, questId, line)
+    local right, hasUpgradeMark = addRowMarks(y, questId, line, left)
     local title = ns.Widgets.formatQuestTitle(line.level, line.title, ns.QuestState.getGroupInfo(questId))
     State.list:addText(
         line.titleMark and (title .. " " .. line.titleMark) or title, -- (a dungeon's quest: its swirl)
@@ -945,11 +962,15 @@ local function addListQuest(y, questId, line)
         height,
         line.handleClick or selectQuest,
         questId,
-        handleQuestEnter,
+        hasUpgradeMark and Actions.handleUpgradeQuestEnter or handleQuestEnter,
         openMenu,
         handleQuestLeave
     )
     rowButton.isQuestRow = questId ~= nil
+    if not canvasButtonLeave then
+        canvasButtonLeave = rowButton:GetScript("OnLeave")
+    end
+    rowButton:SetScript("OnLeave", handleListButtonLeave)
     return y + height + 2
 end
 

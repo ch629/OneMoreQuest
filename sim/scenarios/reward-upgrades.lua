@@ -62,7 +62,7 @@ G.ForeverLevelingBiS_API = {
         changed = callback
     end,
     GetSpecLines = function()
-        return { { icon = 132355 }, { icon = 132347 }, { icon = 132349 } }
+        return { { icon = 132355 }, { icon = 132347, label = "Fury" }, { icon = 132349, label = "Protection" } }
     end,
     GetGain = function(link, line)
         local scores = {
@@ -79,6 +79,8 @@ expect(icons[1].upgrade:GetTexture() == 132355, "guaranteed main icon")
 expect(icons[2].upgrade:GetTexture() == 132349, "strongest off-spec choice icon")
 expect(icons[2].bestUpgrade:GetText() == "Best", "best choice labelled")
 expect(icons[3].upgrade:GetTexture() == 132347, "other choice uses its own spec icon")
+expect(addon.RewardUpgrades.get(837).items["choice:1"].label == "Protection", "strongest off-spec label retained")
+expect(icons[2].upgradeLabel == "Protection", "strongest off-spec name reaches the reward icon")
 
 choices[2] = nil
 changed()

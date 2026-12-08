@@ -21,13 +21,16 @@ local function showRewardTooltip(button, item)
     else
         GameTooltip:AddLine(item.name, 1, 1, 1)
     end
-    if button.upgradeGain then
-        GameTooltip:AddLine(
-            ns.L(button.upgradeLine == 1 and "Main spec score: +%.1f" or "Off-spec score: +%.1f", button.upgradeGain),
-            0.2,
-            1,
-            0.2
-        )
+    if type(button.upgradeGain) == "number" then
+        local score
+        if button.upgradeLine == 1 then
+            score = ns.L("Main spec score: +%.1f", button.upgradeGain)
+        elseif type(button.upgradeLabel) == "string" and button.upgradeLabel ~= "" then
+            score = ns.L("Off-spec %s score: +%.1f", button.upgradeLabel, button.upgradeGain)
+        else
+            score = ns.L("Off-spec score: +%.1f", button.upgradeGain)
+        end
+        GameTooltip:AddLine(score, 0.2, 1, 0.2)
         if button.isBestUpgrade then
             GameTooltip:AddLine(ns.L("Best upgrade choice"), 0.2, 1, 0.2)
         end
@@ -178,11 +181,16 @@ do
     local strip = { left = 0, right = 0, x = 0, y = 0, iconCount = 0, textCount = 0 }
 
     ---Puts the strip's next piece after the last one, at the start of the next row when it does not fit.
-    local function placeInStrip(region, width)
+    local function placeInStrip(region, width, labelHeight)
         width = math.min(width, strip.right - strip.left)
         if strip.x + width > strip.right and strip.x > strip.left then
-            strip.x, strip.y = strip.left, strip.y + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + REWARD_GAP
+            if not strip.firstRowHeight then
+                strip.firstRowHeight = strip.rowHeight
+            end
+            strip.x, strip.y = strip.left, strip.y + REWARD_ICON_SIZE + strip.rowHeight + REWARD_GAP
+            strip.rowHeight = 0
         end
+        strip.rowHeight = math.max(strip.rowHeight, labelHeight or 0)
         region:ClearAllPoints()
         region:SetPoint("LEFT", State.rewardsBlock, "TOPLEFT", strip.x, -(strip.y + REWARD_ICON_SIZE / 2))
         region:Show()
@@ -196,6 +204,7 @@ do
         local gain = mark and mark.gain
         button.upgradeGain = gain
         button.upgradeLine = mark and mark.line
+        button.upgradeLabel = mark and mark.label
         button.isBestUpgrade = gain and upgrade.best == key or false
         local hasIcon = gain ~= nil and mark.icon ~= nil
         button.upgradeEdge:SetShown(hasIcon)
@@ -225,7 +234,11 @@ do
         local labelWidth = button.isBestUpgrade and button.upgradeGain and button.bestUpgrade:GetStringWidth()
         local width = type(labelWidth) == "number" and math.max(REWARD_ICON_SIZE, labelWidth) or REWARD_ICON_SIZE
         button.bestUpgrade:SetWidth(math.min(width, strip.right - strip.left))
-        placeInStrip(button, width)
+        local labelHeight = 0
+        if button.isBestUpgrade and button.upgradeGain and button.bestUpgrade:GetText() ~= "" then
+            labelHeight = math.max(REWARD_LABEL_HEIGHT, (button.bestUpgrade:GetStringHeight() or 0) + 1)
+        end
+        placeInStrip(button, width, labelHeight)
     end
 
     ---@param isLabel boolean? In the label colour (words about the rewards), else white (an amount)
@@ -250,6 +263,7 @@ do
         strip.left = 12
         strip.right = PAGE_CONTENT_WIDTH + (State.frame.pageExtra or 0) + (State.frame.pageStretch or 0) - 12
         strip.x, strip.y = strip.left, State.rewardsBlock.topHeight + 6
+        strip.rowHeight, strip.firstRowHeight = 0, nil
         if not hasRewards then
             addStripText(ns.L("Asking the game for this quest's rewards..."), true)
         end
@@ -281,7 +295,8 @@ do
                 end
             end
         end
-        return strip.y + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + State.rewardsBlock.bottomHeight
+        return strip.y + REWARD_ICON_SIZE + strip.rowHeight + State.rewardsBlock.bottomHeight,
+            strip.firstRowHeight or strip.rowHeight
     end
 
     local function hideFrom(regions, firstIndex)
@@ -309,13 +324,13 @@ do
         local hasRewards = rewards
             and (rewards.money > 0 or rewards.experience > 0 or #rewards.items > 0 or #rewards.choices > 0)
         strip.iconCount, strip.textCount = 0, 0
-        local height = 0
+        local height, firstRowHeight = 0, 0
         if rewards and (hasRewards or rewards.isLoading) then
-            height = fillStrip(rewards, questId, hasRewards)
+            height, firstRowHeight = fillStrip(rewards, questId, hasRewards)
         end
         -- Only the first row shows until the page is scrolled to its end; further rows rise then
         local peekHeight =
-            math.min(height, block.topHeight + 6 + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + block.bottomHeight)
+            math.min(height, block.topHeight + 6 + REWARD_ICON_SIZE + firstRowHeight + block.bottomHeight)
         block.fullHeight, block.peekHeight = height, peekHeight
         block:SetHeight(math.max(peekHeight, 1))
         hideFrom(block.icons, strip.iconCount + 1)

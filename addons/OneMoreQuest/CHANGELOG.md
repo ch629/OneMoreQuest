@@ -63,6 +63,7 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 **Changed**
 
+- With Forever Leveling BiS, reward tooltips name the off-spec when available.
 - Settings and the Chronicle have a way back at the top of their list: the tab you came from ("My quests 28/40") after a back arrow. Click it to go straight back to your quests.
 - Settings, About no longer lists the addons OneMoreQuest works with: they have their own page, Settings, Integrations, where each can be switched off too.
 

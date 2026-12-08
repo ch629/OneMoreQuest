@@ -1643,6 +1643,7 @@ local function drawSectionsAndPage(draw)
     local listWidth = Style.SECTIONS_WIDTH - 6
     for _, width in ipairs({ listWidth + ns.Widgets.SCROLL_BAR_WIDTH - 1, listWidth }) do
         State.list:setWidth(width)
+        Actions.hideUpgradeQuestTooltip()
         State.list:clear()
         State.detail:clear()
         draw()

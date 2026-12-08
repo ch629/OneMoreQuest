@@ -309,6 +309,7 @@ local AREAS = {
     "SpoilersSettings",
     "SpoilersTracker",
     "SpoilersLog",
+    "RewardTooltipLabels",
     "SpoilersMap",
     "Core",
 }

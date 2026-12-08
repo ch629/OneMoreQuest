@@ -5,9 +5,11 @@ local _, ns = ...
 -- the client gives them. A count's phrase is one phrase: Korean has a single form for every count.
 ns.Locale.add("ko", {
     ["Reward upgrades"] = "보상 업그레이드",
+    ["Quest reward upgrade"] = "퀘스트 보상 업그레이드",
     ["Marks quest reward upgrades using Forever Leveling BiS."] = "Forever Leveling BiS를 이용해 퀘스트 보상 업그레이드를 표시합니다.",
     ["Main spec score: +%.1f"] = "주 특성 점수: +%.1f",
     ["Off-spec score: +%.1f"] = "보조 특성 점수: +%.1f",
+    ["Off-spec %s score: +%.1f"] = "보조 특성 %s 점수: +%.1f",
     ["Best upgrade choice"] = "최고의 업그레이드 선택 보상",
     ["Best"] = "최고",
     -- Settings: what this addon replaces (drawn on the settings pages and in the game's settings window)

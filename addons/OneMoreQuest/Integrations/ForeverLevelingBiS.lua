@@ -108,14 +108,13 @@ local function scoreLine(api, items, line, pendingItems, groups)
                 pendingItems.score = pendingItems.score or waiting
             else
                 waiting = true
+                if item.itemId then
+                    pendingItems[item.itemId] = true
+                end
             end
             if waiting then
                 group.pending = true
                 group.mainPending = group.mainPending or line == 1
-                if item.itemId then
-                    pendingItems[item.itemId] = true
-                end
-                ns.Prices.requestItem(item.itemId)
             elseif type(gain) == "number" and gain >= api.UPGRADE_GAIN then
                 local key = item.rewardType .. ":" .. item.index
                 local previous = group.items[key]
@@ -149,31 +148,7 @@ local function betterChoice(mark, best, index)
     return mark and (not best or mark.gain > best.gain or (mark.gain == best.gain and index < best.index))
 end
 
-evaluate = function(questId)
-    local api = getAPI()
-    if not api then
-        return nil
-    end
-    local saved = cache[questId]
-    if saved and saved.api == api and not saved.pending and not saved.dirty then
-        return saved.result
-    end
-    if not subscribed[api] then
-        api.OnChanged(function()
-            changed(api)
-        end)
-        subscribed[api] = true
-    end
-    local lines = api.GetSpecLines()
-    if type(lines) ~= "table" or #lines == 0 then
-        return nil
-    end
-    local items, loading = getItems(questId)
-    local pendingItems = {}
-    local groups = { reward = { items = {} }, choice = { items = {} } }
-    for line = 1, #lines do
-        scoreLine(api, items, line, pendingItems, groups)
-    end
+local function makeResult(items, groups, loading, lines)
     local result, best, choices = { items = {} }, nil, 0
     for _, entry in ipairs(items) do
         local item = entry.item
@@ -181,7 +156,11 @@ evaluate = function(questId)
         local mark = groups[item.rewardType].items[key]
         result.items[key] = mark
         if mark then
-            mark.icon = specIcon(lines[mark.line])
+            local spec = lines[mark.line]
+            mark.icon = specIcon(spec)
+            if mark.line > 1 and type(spec) == "table" and type(spec.label) == "string" and spec.label ~= "" then
+                mark.label = spec.label
+            end
             if isBetterRow(mark, result.row) then
                 result.row = mark
             end
@@ -199,7 +178,36 @@ evaluate = function(questId)
     if rowPending(result.row, loading, groups) then
         result.row = nil
     end
-    result = next(result.items) and result or nil
+    return next(result.items) and result or nil
+end
+
+evaluate = function(questId)
+    local api = getAPI()
+    if not api then
+        return nil
+    end
+    local saved = cache[questId]
+    if saved and saved.api == api and not saved.pending and not saved.dirty then
+        return saved.result
+    end
+    if not subscribed[api] then
+        api.OnChanged(function()
+            changed(api)
+        end)
+        subscribed[api] = true
+    end
+    local lines = api.GetSpecLines()
+    if type(lines) ~= "table" or #lines == 0 then
+        cache[questId] = { api = api, items = getItems(questId), pending = true, pendingItems = {} }
+        return nil
+    end
+    local items, loading = getItems(questId)
+    local pendingItems = {}
+    local groups = { reward = { items = {} }, choice = { items = {} } }
+    for line = 1, #lines do
+        scoreLine(api, items, line, pendingItems, groups)
+    end
+    local result = makeResult(items, groups, loading, lines)
     cache[questId] = {
         api = api,
         result = result,
@@ -207,6 +215,11 @@ evaluate = function(questId)
         pending = loading or groups.reward.pending or groups.choice.pending,
         pendingItems = pendingItems,
     }
+    for itemId in pairs(pendingItems) do
+        if type(itemId) == "number" then
+            ns.Prices.requestItem(itemId)
+        end
+    end
     return result
 end
 
@@ -226,7 +239,13 @@ local function sameResult(a, b)
     end
     for key, mark in pairs(a.items) do
         local other = b.items[key]
-        if not other or mark.gain ~= other.gain or mark.line ~= other.line or mark.icon ~= other.icon then
+        if
+            not other
+            or mark.gain ~= other.gain
+            or mark.line ~= other.line
+            or mark.icon ~= other.icon
+            or mark.label ~= other.label
+        then
             return false
         end
     end
@@ -287,9 +306,25 @@ local function itemLoaded(itemId, isLoaded)
             end
         end
     end
-    if scorePending and not itemChanged then
+    if scorePending then
         -- FLB may still be processing the event for the compared item, not the reward.
         queueRecheck(false)
+    end
+end
+
+local function itemDataLoaded(itemId, isLoaded)
+    if isLoaded == false then
+        return
+    end
+    for questId, saved in pairs(cache) do
+        if
+            (saved.pendingItems[itemId] or saved.pendingItems.score)
+            and ns.QuestState.isInLog(questId)
+            and (not ns.Spoilers.isActive() or ns.Spoilers.get("rewards", questId) == "shown")
+        then
+            queueRecheck(true)
+            return
+        end
     end
 end
 
@@ -358,6 +393,7 @@ ns.registerModule({
     },
     events = {
         GET_ITEM_INFO_RECEIVED = itemLoaded,
+        ITEM_DATA_LOAD_RESULT = itemDataLoaded,
         QUEST_ACCEPTED = invalidate,
         QUEST_LOG_UPDATE = logUpdated,
         QUEST_REMOVED = invalidate,

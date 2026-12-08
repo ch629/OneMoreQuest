@@ -7,6 +7,7 @@ and later as compatible. `GetGain(link, line)` compares the reward's actual link
 best carried, or equipment set), returning a raw score difference or nil and a loading flag, **not a percentage**.
 The integration passes no carried-item options and uses `UPGRADE_GAIN`. `GetSpecLines()` supplies main and off-spec
 lines; `OnChanged` reports equipment, level, spec and weight changes.
+Off-spec reward tooltips use the provider's formatted line label when available, with a generic fallback.
 
 The optional integration evaluates active quests, respects reward spoilers and its own switch, and ranks choices
 separately from guaranteed rewards. Each group prefers main-spec upgrades; otherwise each item uses its largest eligible
@@ -20,6 +21,7 @@ definitive. Missing items use the deduplicated loader. Settled results are cache
 are kept only for event comparisons, not reused as scores. Quest and item events invalidate affected results. Successful
 item arrivals also retry pending scores after FLB handles the event, because comparison gear may have loaded. FLB
 callbacks recheck through the guarded provider and redraw only on a displayed change; disabled callbacks are inert.
+When spec lines are not ready, a pending snapshot lets a later callback refresh the display.
 Pooled reward icons clear upgrade decoration on reuse without disturbing borders, clicks or tooltips.
 
 ## Manual game checklist
