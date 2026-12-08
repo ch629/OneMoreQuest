@@ -9,6 +9,7 @@ ns.Locale.add("ko", {
     ["Main spec score: +%.1f"] = "주 특성 점수: +%.1f",
     ["Off-spec score: +%.1f"] = "보조 특성 점수: +%.1f",
     ["Best upgrade choice"] = "최고의 업그레이드 선택 보상",
+    ["Best"] = "최고",
     -- Settings: what this addon replaces (drawn on the settings pages and in the game's settings window)
     ["Use OneMoreQuest's quest log"] = "OneMoreQuest 퀘스트 목록 사용",
     ["Quest log"] = "퀘스트 목록",

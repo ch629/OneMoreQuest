@@ -9,6 +9,7 @@ ns.Locale.add("cs", {
     ["Main spec score: +%.1f"] = "Skóre pro hlavní spec: +%.1f",
     ["Off-spec score: +%.1f"] = "Skóre pro vedlejší spec: +%.1f",
     ["Best upgrade choice"] = "Nejlepší volitelná odměna",
+    ["Best"] = "Nejlepší",
     -- Settings: what this addon replaces (drawn on the settings pages and in the game's settings window)
     ["Use OneMoreQuest's quest log"] = "Používat quest log z OneMoreQuest",
     ["Quest log"] = "Quest log",

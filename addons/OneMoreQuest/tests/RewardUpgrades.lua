@@ -31,7 +31,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
         return kind .. ":" .. index .. ":" .. suffix
     end
     local links, callback, subscriptions, calls = {}, nil, 0, 0
-    local lines, pending, pendingLink = { {}, {}, {} }, false, nil
+    local lines, pending, pendingLink = { { icon = 123 }, { icon = "spec-two" }, { icon = "spec-three" } }, false, nil
     local scores = {
         [1] = { ["reward:1:suffix"] = 0.5, ["choice:1:suffix"] = 0.1, ["choice:2:suffix"] = 0.2 },
         [2] = { ["choice:1:suffix"] = 0.1, ["choice:2:suffix"] = 0.3 },
@@ -61,10 +61,12 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     ForeverLevelingBiS_API.version = 5
     lines = nil
     expectEqual(ns.RewardUpgrades.get(201), nil, "login not ready")
-    lines = { {}, {}, {} }
+    lines = { { icon = 123 }, { icon = "spec-two" }, { icon = "spec-three" } }
     local result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, "choice:2", "choice ranked apart from bigger guaranteed reward")
     expectEqual(result.items["reward:1"].gain, 0.5, "guaranteed upgrade")
+    expectEqual(result.items["reward:1"].icon, 123, "file ID used for main spec")
+    expectEqual(result.row.icon, 123, "row uses main over another group's offspec")
     expectEqual(links["choice:2:suffix"], true, "actual link and no carried options")
     local redraws = 0
     ns.registerModule({
@@ -173,9 +175,24 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     end
     callback()
     expectEqual(refreshes, 0, "unchanged callback does not redraw")
-    scores[2]["choice:2:suffix"] = 0.4
+    lines[2].icon = "changed-spec"
     callback()
-    expectEqual(refreshes, 1, "changed gear score redraws")
+    expectEqual(refreshes, 1, "icon-only callback redraws")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:2"].icon, "changed-spec", "new icon reaches reward")
+    pendingLink = "choice:1:suffix:3"
+    callback()
+    expectEqual(ns.RewardUpgrades.get(201).row, nil, "pending offspec withholds provisional row")
+    pendingLink = nil
+    scores[3]["choice:1:suffix"] = 0.9
+    local beforePendingRedraw = refreshes
+    ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 999, true)
+    expectEqual(refreshes, beforePendingRedraw + 1, "resolved offspec event redraws row")
+    expectEqual(ns.RewardUpgrades.get(201).row.icon, "spec-three", "resolved stronger offspec wins row")
+    scores[3]["choice:1:suffix"] = nil
+    scores[2]["choice:2:suffix"] = 0.4
+    local beforeScoreRedraw = refreshes
+    callback()
+    expectEqual(refreshes, beforeScoreRedraw + 1, "changed gear score redraws")
     ns.Integrations.setEnabled("ForeverLevelingBiS", false)
     local before = refreshes
     callback()
@@ -222,6 +239,7 @@ test("reward groups rank independently and defer unresolved choices", function()
         },
     }
     local scores, waiting, missingLink, changed = {}, nil, nil, nil
+    local lines = { { icon = "main" }, { icon = "off-two" }, { icon = "off-three" } }
     ns.QuestState.isInLog = function()
         return true
     end
@@ -247,7 +265,7 @@ test("reward groups rank independently and defer unresolved choices", function()
         version = 5,
         UPGRADE_GAIN = 0.05,
         GetSpecLines = function()
-            return { {}, {}, {} }
+            return lines
         end,
         OnChanged = function(callback)
             changed = callback
@@ -270,6 +288,7 @@ test("reward groups rank independently and defer unresolved choices", function()
     expectEqual(result.items["choice:1"].line, 3, "strongest line retained")
     expectEqual(result.items["choice:2"].line, 2, "equal per-item gains retain earlier line")
     expectEqual(result.best, "choice:1", "choice winner is independent of guaranteed main")
+    expectEqual(result.row.icon, "main", "row prefers guaranteed main over larger choice offspec")
 
     scores = {
         [1] = { ["choice:1"] = 0.1, ["choice:2"] = 0.2 },
@@ -280,12 +299,14 @@ test("reward groups rank independently and defer unresolved choices", function()
     expectEqual(result.items["reward:1"].gain, 0.5, "guaranteed offspec survives choice main")
     expectEqual(result.items["choice:1"].gain, 0.1, "choice main ignores offspec")
     expectEqual(result.best, "choice:2", "best main choice")
+    expectEqual(result.row.icon, "main", "row prefers choice main over guaranteed offspec")
 
     waiting = "reward:1:1"
     changed()
     result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, "choice:2", "pending guaranteed main does not suppress choice")
     expectEqual(result.items["reward:1"], nil, "pending main defers guaranteed offspec")
+    expectEqual(result.row, nil, "pending main withholds an uncertain row winner")
     waiting = "choice:1:1"
     result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, nil, "pending choice main withholds winner")
@@ -301,11 +322,28 @@ test("reward groups rank independently and defer unresolved choices", function()
     result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, "choice:1", "equal choice gains retain earliest choice")
     expectEqual(result.items["choice:1"].line, 2, "equal line gains retain earliest line")
+    expectEqual(result.row.icon, "main", "main wins even when offspecs tie at a higher gain")
+    scores[1] = {}
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row.icon, "off-two", "equal offspec gains retain earliest line")
+    scores[3]["choice:1"] = 0.7
+    changed()
+    expectEqual(ns.RewardUpgrades.get(201).row.icon, "off-three", "largest offspec wins across rewards")
+    scores[1], scores[3]["choice:1"] = { ["reward:1"] = 0.1 }, 0.4
     waiting = "choice:2:2"
     changed()
-    expectEqual(ns.RewardUpgrades.get(201).best, nil, "earlier pending offspec can change winner")
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "earlier pending offspec can change winner")
+    expectEqual(result.row.icon, "main", "settled main row survives pending offspec")
     waiting = "choice:2:3"
     expectEqual(ns.RewardUpgrades.get(201).best, nil, "later pending offspec can change winner")
+    scores[1] = {}
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row, nil, "pending choice offspec withholds offspec row")
+    waiting = "reward:1:3"
+    expectEqual(ns.RewardUpgrades.get(201).row, nil, "pending guaranteed offspec withholds offspec row")
+    scores[1] = { ["reward:1"] = 0.1 }
 
     waiting, missingLink = nil, "choice:2"
     changed()
@@ -314,7 +352,9 @@ test("reward groups rank independently and defer unresolved choices", function()
     expectEqual(result.items["reward:1"].gain, 0.1, "missing choice link leaves guaranteed mark")
     missingLink = nil
     rewards.isLoading = true
-    expectEqual(ns.RewardUpgrades.get(201).best, nil, "incomplete reward list withholds winner")
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "incomplete reward list withholds winner")
+    expectEqual(result.row, nil, "incomplete reward list withholds row winner")
     rewards.isLoading = false
     expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "winner returns when loading completes")
 
@@ -329,6 +369,55 @@ test("reward groups rank independently and defer unresolved choices", function()
     result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, nil, "single selectable upgrade has no best marker")
     expectEqual(result.items["choice:1"].gain, 0.4, "single selectable upgrade keeps its mark")
+    ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
+test("reward spec icons accept only texture IDs or paths and v4 does not parse labels", function()
+    local ns = createAddon()
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = { { itemId = 10, rewardType = "reward", index = 1 } }, choices = {} }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 1
+    end
+    GetNumQuestLogChoices = function()
+        return 0
+    end
+    GetQuestLogItemLink = function()
+        return "item:10"
+    end
+    local line, changed = { label = "|T123:16|t" }, nil
+    ForeverLevelingBiS_API = {
+        version = 4,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { line }
+        end,
+        OnChanged = function(callback)
+            changed = callback
+        end,
+        GetGain = function()
+            return 0.2
+        end,
+    }
+    local result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row.icon, nil, "v4 label is never parsed as a texture")
+    for _, icon in ipairs({ false, {}, "", "  ", 0, -1, math.huge }) do
+        line.icon = icon
+        changed()
+        expectEqual(ns.RewardUpgrades.get(201).row.icon, nil, "malformed icon falls back")
+    end
+    line.icon = "Interface\\Icons\\custom"
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row.icon, line.icon, "texture path accepted for guaranteed-only row")
+    expectEqual(result.items["reward:1"].icon, line.icon, "texture path reaches reward")
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
 

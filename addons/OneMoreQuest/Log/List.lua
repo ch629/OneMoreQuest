@@ -823,14 +823,19 @@ end
 ---@return number right Where the title must end
 local function addRowMarks(y, questId, line)
     local right = State.list.width - 10
-    if line.rewardUpgrade then
-        right = right - 17
-        State.list:addText("+", right, y + 4, {
-            font = "GameFontNormal",
-            color = COLORS.green,
-            width = 14,
-            isSingleLine = true,
-        })
+    if line.rewardUpgrade and line.rewardUpgrade.row then
+        if line.rewardUpgrade.row.icon then
+            right = right - 20
+            State.list:addFramedIcon(right + 2, y + 6, 12, line.rewardUpgrade.row.icon, 3)
+        else
+            right = right - 17
+            State.list:addText("+", right, y + 4, {
+                font = "GameFontNormal",
+                color = COLORS.green,
+                width = 14,
+                isSingleLine = true,
+            })
+        end
     end
     if line.itemTexture then
         right = right - 16

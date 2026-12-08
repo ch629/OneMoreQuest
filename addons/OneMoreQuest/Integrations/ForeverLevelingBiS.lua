@@ -3,6 +3,13 @@ local _, ns = ...
 local RewardUpgrades = {}
 ns.RewardUpgrades = RewardUpgrades
 
+local function specIcon(line)
+    local icon = type(line) == "table" and line.icon or nil
+    if (type(icon) == "string" and icon:match("%S")) or (type(icon) == "number" and icon > 0 and icon < math.huge) then
+        return icon
+    end
+end
+
 local cache = {}
 local function invalidate()
     cache = {}
@@ -121,6 +128,27 @@ local function scoreLine(api, items, line, pendingItems, groups)
     end
 end
 
+local function isBetterRow(mark, row)
+    if not row then
+        return true
+    end
+    if mark.line == 1 or row.line == 1 then
+        return mark.line == 1 and (row.line ~= 1 or mark.gain > row.gain)
+    end
+    return mark.gain > row.gain or (mark.gain == row.gain and mark.line < row.line)
+end
+
+local function rowPending(row, loading, groups)
+    return loading
+        or groups.reward.mainPending
+        or groups.choice.mainPending
+        or (row and row.line ~= 1 and (groups.reward.pending or groups.choice.pending))
+end
+
+local function betterChoice(mark, best, index)
+    return mark and (not best or mark.gain > best.gain or (mark.gain == best.gain and index < best.index))
+end
+
 evaluate = function(questId)
     local api = getAPI()
     if not api then
@@ -152,15 +180,24 @@ evaluate = function(questId)
         local key = item.rewardType .. ":" .. item.index
         local mark = groups[item.rewardType].items[key]
         result.items[key] = mark
+        if mark then
+            mark.icon = specIcon(lines[mark.line])
+            if isBetterRow(mark, result.row) then
+                result.row = mark
+            end
+        end
         if item.rewardType == "choice" then
             choices = choices + 1
-            if mark and (not best or mark.gain > best.gain or (mark.gain == best.gain and item.index < best.index)) then
+            if betterChoice(mark, best, item.index) then
                 best = { key = key, gain = mark.gain, index = item.index }
             end
         end
     end
     if choices > 1 and not loading and not groups.choice.pending and best then
         result.best = best.key
+    end
+    if rowPending(result.row, loading, groups) then
+        result.row = nil
     end
     result = next(result.items) and result or nil
     cache[questId] = {
@@ -181,9 +218,15 @@ local function sameResult(a, b)
     if a.best ~= b.best then
         return false
     end
+    if (a.row == nil) ~= (b.row == nil) then
+        return false
+    end
+    if a.row and (a.row.line ~= b.row.line or a.row.gain ~= b.row.gain or a.row.icon ~= b.row.icon) then
+        return false
+    end
     for key, mark in pairs(a.items) do
         local other = b.items[key]
-        if not other or mark.gain ~= other.gain or mark.line ~= other.line then
+        if not other or mark.gain ~= other.gain or mark.line ~= other.line or mark.icon ~= other.icon then
             return false
         end
     end

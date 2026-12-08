@@ -183,34 +183,172 @@ test("reward upgrade marks follow icons and clear on reuse and hidden rewards", 
     end
     ns.RewardUpgrades.get = function()
         return {
-            items = { ["reward:1"] = { gain = 0.1, line = 1 }, ["choice:1"] = { gain = 0.2, line = 2 } },
+            items = {
+                ["reward:1"] = { gain = 0.1, line = 1, icon = 123 },
+                ["choice:1"] = { gain = 0.2, line = 2, icon = "off-spec" },
+            },
+            row = { gain = 0.1, line = 1, icon = 123 },
             best = "choice:1",
         }
     end
     draw(101)
     local block = ns.LogState.rewardsBlock
     local first, second = block.icons[1], block.icons[2]
-    local firstMark, secondMark
-    first.upgrade.SetText = function(_, text)
-        firstMark = text
+    second.bestUpgrade.GetStringWidth = function()
+        return 80
     end
-    second.upgrade.SetText = function(_, text)
-        secondMark = text
+    local firstTexture, secondTexture, firstFallback, secondFallback, bestText
+    local firstIconShown, firstEdgeShown, secondIconShown, secondEdgeShown
+    first.upgrade.SetShown = function(_, shown)
+        firstIconShown = shown
+    end
+    first.upgradeEdge.SetShown = function(_, shown)
+        firstEdgeShown = shown
+    end
+    second.upgrade.SetShown = function(_, shown)
+        secondIconShown = shown
+    end
+    second.upgradeEdge.SetShown = function(_, shown)
+        secondEdgeShown = shown
+    end
+    first.upgrade.SetTexture = function(_, texture)
+        firstTexture = texture
+    end
+    second.upgrade.SetTexture = function(_, texture)
+        secondTexture = texture
+    end
+    first.upgradeFallback.SetText = function(_, text)
+        firstFallback = text
+    end
+    second.upgradeFallback.SetText = function(_, text)
+        secondFallback = text
+    end
+    second.bestUpgrade.SetText = function(_, text)
+        bestText = text
     end
     draw(101)
-    expectEqual(firstMark, "+", "guaranteed upgrade marked")
-    expectEqual(secondMark, "*", "best choice marked")
+    expectEqual(firstTexture, 123, "guaranteed upgrade shows its main icon")
+    expectEqual(secondTexture, "off-spec", "choice shows its own spec icon")
+    expectEqual(firstFallback, "", "icon replaces guaranteed fallback")
+    expectEqual(secondFallback, "", "icon replaces best fallback")
+    expectEqual(bestText, "Best", "best choice visibly labelled")
+    local point, relative, relativePoint = second.bestUpgrade:GetPoint(1)
+    expectEqual(point, "TOPLEFT", "best label starts below the reward")
+    expectEqual(relative, second, "best label anchored to button")
+    expectEqual(relativePoint, "BOTTOMLEFT", "best label does not overlap preceding row")
+    local _, _, _, firstX, firstY = first:GetPoint(1)
+    local _, _, _, secondX, secondY = second:GetPoint(1)
+    expectEqual(secondX > firstX, true, "choice follows guaranteed reward")
+    local thirdReward = { name = "Third", itemId = 43, questId = 101, rewardType = "choice", index = 2 }
+    rewards.choices[2] = thirdReward
+    draw(101)
+    local _, _, _, thirdX, thirdY = block.icons[3]:GetPoint(1)
+    expectEqual(
+        (thirdY == secondY and thirdX >= secondX + 80) or thirdY <= secondY - 50,
+        true,
+        "long best label reserves space beside or above the next reward"
+    )
+    expectEqual(firstY >= secondY, true, "wrapped choice does not overlap preceding row")
+    rewards.choices[2] = nil
+    expectEqual(
+        firstIconShown and firstEdgeShown and secondIconShown and secondEdgeShown,
+        true,
+        "icons and edges shown"
+    )
     expectEqual(second.upgradeLine, 2, "choice keeps its spec line")
+    ns.RewardUpgrades.get = function()
+        return {
+            items = { ["reward:1"] = { gain = 0.1, line = 1 }, ["choice:1"] = { gain = 0.2, line = 2 } },
+            row = { gain = 0.1, line = 1 },
+            best = "choice:1",
+        }
+    end
+    draw(101)
+    expectEqual(firstFallback, "+", "missing icon uses old upgrade mark")
+    expectEqual(secondFallback, "*", "missing icon uses old best mark")
+    expectEqual(bestText, "", "fallback clears icon best label")
+    expectEqual(
+        firstIconShown or firstEdgeShown or secondIconShown or secondEdgeShown,
+        false,
+        "fallback hides icons and edges"
+    )
+    ns.RewardUpgrades.get = function()
+        return { items = { ["reward:1"] = { gain = 0.1, line = 1, icon = 123 } } }
+    end
+    draw(101)
+    expectEqual(firstIconShown and firstEdgeShown, true, "icon and edge shown again before money reuse")
     rewards.items, rewards.choices, rewards.money = {}, {}, 100
     draw(101)
     expectEqual(block.icons[1], first, "money reuses first icon")
-    expectEqual(firstMark, "", "reused icon clears mark")
+    expectEqual(firstFallback, "", "reused icon clears mark")
+    expectEqual(firstIconShown or firstEdgeShown, false, "money reuse hides icon and edge")
     expectEqual(rawget(first, "upgradeGain"), nil, "reused icon clears tooltip gain")
     expectEqual(rawget(first, "upgradeLine"), nil, "reused icon clears tooltip line")
     expectEqual(first.isBestUpgrade, false, "reused icon clears best choice")
     ns.Spoilers.setChoice("rewards", "hidden")
     draw(101)
     expectEqual(block.fullHeight, 0, "hidden rewards have no strip")
+end)
+
+test("pooled best label is measured after clearing its previous width", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local reward = { name = "Choice", itemId = 42, questId = 101, rewardType = "choice", index = 1 }
+    ns.QuestState.getRewards = function()
+        return { experience = 0, money = 0, items = {}, choices = { reward } }
+    end
+    local best = false
+    ns.RewardUpgrades.get = function()
+        return { items = { ["choice:1"] = { gain = 0.2, line = 2, icon = 123 } }, best = best and "choice:1" or nil }
+    end
+    local translate = ns.L
+    ns.L = function(key, ...)
+        return key == "Best" and "Nejlepší" or translate(key, ...)
+    end
+    draw(101)
+    local button = ns.LogState.rewardsBlock.icons[1]
+    local text, width = "", 0
+    button.bestUpgrade.SetText = function(_, value)
+        text = value
+    end
+    button.bestUpgrade.SetWidth = function(_, value)
+        width = value
+    end
+    button.bestUpgrade.GetStringWidth = function()
+        local natural = text == "Nejlepší" and 80 or 0
+        return width == 0 and natural or math.min(width, natural)
+    end
+    draw(101)
+    expectEqual(width, 30, "non-best button constrains its pooled label")
+    best = true
+    draw(101)
+    expectEqual(text, "Nejlepší", "reused button displays localized best label")
+    expectEqual(width, 80, "full best label width allocated after reuse")
+end)
+
+test("quest row draws its winning spec icon or the legacy fallback", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    openWindow(ns)
+    local canvas = ns.Log.getListCanvas()
+    local framed, fallback = nil, false
+    local addFramedIcon, addText = canvas.addFramedIcon, canvas.addText
+    canvas.addFramedIcon = function(self, x, y, size, texture, ...)
+        framed = texture
+        return addFramedIcon(self, x, y, size, texture, ...)
+    end
+    canvas.addText = function(self, text, ...)
+        fallback = fallback or text == "+"
+        return addText(self, text, ...)
+    end
+    local line = { title = "Quest", level = 10, rewardUpgrade = { row = { icon = "winning-spec" } } }
+    ns.LogList.addListQuest(0, 101, line)
+    expectEqual(framed, "winning-spec", "row displays the winning profile")
+    expectEqual(fallback, false, "icon replaces legacy plus")
+    line.rewardUpgrade.row.icon = nil
+    ns.LogList.addListQuest(0, 101, line)
+    expectEqual(fallback, true, "missing profile icon keeps legacy plus")
 end)
 
 test("reward tooltip shows raw main and off-spec score differences", function()

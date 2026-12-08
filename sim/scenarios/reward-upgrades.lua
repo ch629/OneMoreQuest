@@ -62,7 +62,7 @@ G.ForeverLevelingBiS_API = {
         changed = callback
     end,
     GetSpecLines = function()
-        return { {}, {}, {} }
+        return { { icon = 132355 }, { icon = 132347 }, { icon = 132349 } }
     end,
     GetGain = function(link, line)
         local scores = {
@@ -75,14 +75,16 @@ G.ForeverLevelingBiS_API = {
 }
 addon.LogQuestPage.setPageRewards(837)
 local icons = addon.LogState.rewardsBlock.icons
-expect(icons[1].upgrade:GetText() == "+", "guaranteed main upgrade marked")
-expect(icons[2].upgrade:GetText() == "*", "strongest off-spec choice marked best")
-expect(icons[3].upgrade:GetText() == "+", "other choice remains an upgrade")
+expect(icons[1].upgrade:GetTexture() == 132355, "guaranteed main icon")
+expect(icons[2].upgrade:GetTexture() == 132349, "strongest off-spec choice icon")
+expect(icons[2].bestUpgrade:GetText() == "Best", "best choice labelled")
+expect(icons[3].upgrade:GetTexture() == 132347, "other choice uses its own spec icon")
 
 choices[2] = nil
 changed()
 addon.LogQuestPage.setPageRewards(837)
-expect(icons[2].upgrade:GetText() == "+", "single choice keeps upgrade mark without best")
+expect(icons[2].upgrade:GetTexture() == 132349, "single choice keeps upgrade icon")
+expect(icons[2].bestUpgrade:GetText() == "", "single choice is not labelled best")
 expect(not icons[3]:IsShown(), "unused choice icon is hidden")
 
 addon.QuestState.getRewards = savedRewards

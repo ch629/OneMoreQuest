@@ -78,7 +78,7 @@ local function getRewardQuality(item)
     return quality
 end
 
-local REWARD_ICON_SIZE, REWARD_GAP = 30, 5
+local REWARD_ICON_SIZE, REWARD_GAP, REWARD_LABEL_HEIGHT = 30, 5, 15
 local MONEY_ICON = "Interface\\Icons\\INV_Misc_Coin_01" -- the coins the game's own quest rewards show
 local REWARD_LABEL_COLOR = { 0.902, 0.788, 0.671 }
 
@@ -116,8 +116,20 @@ local function acquireRewardIcon(index)
         hover:SetColorTexture(1, 1, 1, 0.18)
         button.count = ns.Widgets.createFontString(button, "OVERLAY", "NumberFontNormalSmall")
         button.count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 2)
-        button.upgrade = ns.Widgets.createFontString(button, "OVERLAY", "GameFontNormal")
-        button.upgrade:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        button.upgradeEdge = button:CreateTexture(nil, "OVERLAY", nil, 1)
+        button.upgradeEdge:SetSize(16, 16)
+        button.upgradeEdge:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+        button.upgradeEdge:SetColorTexture(0, 0, 0, 1)
+        button.upgrade = button:CreateTexture(nil, "OVERLAY", nil, 2)
+        button.upgrade:SetPoint("TOPLEFT", button.upgradeEdge, "TOPLEFT", 1, -1)
+        button.upgrade:SetPoint("BOTTOMRIGHT", button.upgradeEdge, "BOTTOMRIGHT", -1, 1)
+        button.upgrade:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        button.upgradeFallback = ns.Widgets.createFontString(button, "OVERLAY", "GameFontNormal")
+        button.upgradeFallback:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        button.bestUpgrade = ns.Widgets.createFontString(button, "OVERLAY", "GameFontNormalSmall")
+        button.bestUpgrade:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -1)
+        button.bestUpgrade:SetWordWrap(false)
+        button.bestUpgrade:SetJustifyH("LEFT")
         button:SetScript("OnEnter", function(self)
             if self.item then
                 showRewardTooltip(self, self.item)
@@ -167,13 +179,33 @@ do
 
     ---Puts the strip's next piece after the last one, at the start of the next row when it does not fit.
     local function placeInStrip(region, width)
+        width = math.min(width, strip.right - strip.left)
         if strip.x + width > strip.right and strip.x > strip.left then
-            strip.x, strip.y = strip.left, strip.y + REWARD_ICON_SIZE + REWARD_GAP
+            strip.x, strip.y = strip.left, strip.y + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + REWARD_GAP
         end
         region:ClearAllPoints()
         region:SetPoint("LEFT", State.rewardsBlock, "TOPLEFT", strip.x, -(strip.y + REWARD_ICON_SIZE / 2))
         region:Show()
         strip.x = strip.x + width + REWARD_GAP
+    end
+
+    local function setUpgrade(button, item)
+        local key = item and item.rewardType and item.index and (item.rewardType .. ":" .. item.index)
+        local upgrade = item and item.questId == strip.questId and strip.upgrades or nil
+        local mark = upgrade and key and upgrade.items[key]
+        local gain = mark and mark.gain
+        button.upgradeGain = gain
+        button.upgradeLine = mark and mark.line
+        button.isBestUpgrade = gain and upgrade.best == key or false
+        local hasIcon = gain ~= nil and mark.icon ~= nil
+        button.upgradeEdge:SetShown(hasIcon)
+        button.upgrade:SetShown(hasIcon)
+        if hasIcon then
+            button.upgrade:SetTexture(mark.icon)
+        end
+        local fallback = button.isBestUpgrade and "*" or "+"
+        button.upgradeFallback:SetText(gain and not hasIcon and fallback or "")
+        button.bestUpgrade:SetText(button.isBestUpgrade and hasIcon and ns.L("Best") or "")
     end
 
     local function addStripIcon(texture, item, count, tooltipText)
@@ -188,15 +220,12 @@ do
         end
         button.count:SetText(count and count > 1 and count or "")
         button.item, button.tooltipText = item, tooltipText
-        local key = item and item.rewardType and item.index and (item.rewardType .. ":" .. item.index)
-        local upgrade = item and item.questId == strip.questId and strip.upgrades or nil
-        local mark = upgrade and key and upgrade.items[key] or nil
-        local gain = mark and mark.gain or nil
-        button.upgradeGain = gain
-        button.upgradeLine = mark and mark.line or nil
-        button.isBestUpgrade = gain and upgrade.best == key or false
-        button.upgrade:SetText(gain and (button.isBestUpgrade and "*" or "+") or "")
-        placeInStrip(button, REWARD_ICON_SIZE)
+        setUpgrade(button, item)
+        button.bestUpgrade:SetWidth(0)
+        local labelWidth = button.isBestUpgrade and button.upgradeGain and button.bestUpgrade:GetStringWidth()
+        local width = type(labelWidth) == "number" and math.max(REWARD_ICON_SIZE, labelWidth) or REWARD_ICON_SIZE
+        button.bestUpgrade:SetWidth(math.min(width, strip.right - strip.left))
+        placeInStrip(button, width)
     end
 
     ---@param isLabel boolean? In the label colour (words about the rewards), else white (an amount)
@@ -252,7 +281,7 @@ do
                 end
             end
         end
-        return strip.y + REWARD_ICON_SIZE + State.rewardsBlock.bottomHeight
+        return strip.y + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + State.rewardsBlock.bottomHeight
     end
 
     local function hideFrom(regions, firstIndex)
@@ -285,7 +314,8 @@ do
             height = fillStrip(rewards, questId, hasRewards)
         end
         -- Only the first row shows until the page is scrolled to its end; further rows rise then
-        local peekHeight = math.min(height, block.topHeight + 6 + REWARD_ICON_SIZE + block.bottomHeight)
+        local peekHeight =
+            math.min(height, block.topHeight + 6 + REWARD_ICON_SIZE + REWARD_LABEL_HEIGHT + block.bottomHeight)
         block.fullHeight, block.peekHeight = height, peekHeight
         block:SetHeight(math.max(peekHeight, 1))
         hideFrom(block.icons, strip.iconCount + 1)
