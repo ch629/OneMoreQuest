@@ -12,7 +12,7 @@ local BAR_HEIGHT, COLORS, LIST_WIDTH, PADDING, PAGE_CONTENT_WIDTH =
     Style.BAR_HEIGHT, Style.COLORS, Style.LIST_WIDTH, Style.PADDING, Style.PAGE_CONTENT_WIDTH
 local addFold, hideTooltip, setAtlasIfKnown = QuestPage.addFold, QuestPage.hideTooltip, QuestPage.setAtlasIfKnown
 
-local function showRewardTooltip(button, item)
+local function showRewardTooltip(button, item, gain, line, label, isBestUpgrade)
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
     if ns.QuestState.isInLog(item.questId) and GameTooltip.SetQuestLogItem then
         GameTooltip:SetQuestLogItem(item.rewardType, item.index, item.questId)
@@ -21,17 +21,17 @@ local function showRewardTooltip(button, item)
     else
         GameTooltip:AddLine(item.name, 1, 1, 1)
     end
-    if type(button.upgradeGain) == "number" then
+    if type(gain) == "number" then
         local score
-        if button.upgradeLine == 1 then
-            score = ns.L("Main spec score: +%.1f", button.upgradeGain)
-        elseif type(button.upgradeLabel) == "string" and button.upgradeLabel ~= "" then
-            score = ns.L("Off-spec %s score: +%.1f", button.upgradeLabel, button.upgradeGain)
+        if line == 1 then
+            score = ns.L("Main spec score: +%.1f", gain)
+        elseif type(label) == "string" and label ~= "" then
+            score = ns.L("Off-spec %s score: +%.1f", label, gain)
         else
-            score = ns.L("Off-spec score: +%.1f", button.upgradeGain)
+            score = ns.L("Off-spec score: +%.1f", gain)
         end
         GameTooltip:AddLine(score, 0.2, 1, 0.2)
-        if button.isBestUpgrade then
+        if isBestUpgrade then
             GameTooltip:AddLine(ns.L("Best upgrade choice"), 0.2, 1, 0.2)
         end
     end
@@ -135,7 +135,14 @@ local function acquireRewardIcon(index)
         button.bestUpgrade:SetJustifyH("LEFT")
         button:SetScript("OnEnter", function(self)
             if self.item then
-                showRewardTooltip(self, self.item)
+                showRewardTooltip(
+                    self,
+                    self.item,
+                    self.upgradeGain,
+                    self.upgradeLine,
+                    self.upgradeLabel,
+                    self.isBestUpgrade
+                )
             elseif self.tooltipText then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:AddLine(self.tooltipText, 1, 1, 1)
@@ -494,6 +501,22 @@ do
     local ICON_TRIM = { 0.07, 0.93, 0.07, 0.93 } -- (the icon's own border cut off)
     local REST_LINE_HEIGHT = 20
 
+    local function handlePrizeClick(data)
+        handleRewardClick(data.item)
+    end
+
+    local function showPrizeTooltip(button, data)
+        local upgrade = data.upgrade
+        showRewardTooltip(
+            button,
+            data.item,
+            upgrade and upgrade.gain,
+            upgrade and upgrade.line,
+            upgrade and upgrade.label,
+            data.isBestUpgrade
+        )
+    end
+
     ---@return number left The panel's inside, where its text and items start
     ---@return number width
     local function getPrizeColumn()
@@ -502,7 +525,7 @@ do
 
     ---One item of the prize: the icon in its frame, the item's quality on its rim; the name beside it on the
     ---parchment, in ink (or its quality's colour, darkened to read on the page), wrapping in the item's column.
-    local function addPrizeItem(x, y, item, columnWidth)
+    local function addPrizeItem(x, y, item, columnWidth, upgrades, questId)
         local quality = getRewardQuality(item)
         State.detail:addRect(x, y, PRIZE_ICON, PRIZE_ICON, getPrizeRimColor(quality), 1)
         State.detail:addRect(x + 1, y + 1, PRIZE_ICON - 2, PRIZE_ICON - 2, ICON_GROUND, 2)
@@ -515,6 +538,23 @@ do
             5,
             ICON_TRIM
         )
+        local key = item.rewardType and item.index and (item.rewardType .. ":" .. item.index)
+        local mark = upgrades and item.questId == questId and key and upgrades.items[key]
+        if mark then
+            if mark.icon then
+                State.detail:addIcon(x + 2, y + 2, 14, mark.icon, nil, 6, ICON_TRIM)
+            else
+                State.detail:addText("+", x + 2, y + 2, { font = "GameFontNormal", color = COLORS.white, width = 14 })
+            end
+            if upgrades.best == key then
+                State.detail:addText(ns.L("Best"), x, y + PRIZE_ICON, {
+                    font = "GameFontNormalSmall",
+                    color = COLORS.ink,
+                    width = columnWidth,
+                    isSingleLine = true,
+                })
+            end
+        end
         if item.count and item.count > 1 then
             State.detail:addText(tostring(item.count), x, y + PRIZE_ICON - 13, {
                 font = "NumberFontNormal",
@@ -539,9 +579,9 @@ do
             y,
             columnWidth,
             PRIZE_ICON,
-            handleRewardClick,
-            item,
-            showRewardTooltip,
+            handlePrizeClick,
+            { item = item, upgrade = mark, isBestUpgrade = not not mark and upgrades.best == key },
+            showPrizeTooltip,
             nil,
             hideTooltip
         )
@@ -552,16 +592,16 @@ do
     ---@return number y Below them, unchanged when the last step gives no item
     ---Items under a label, two to a row (one alone has the whole width, so its name fits on its plate).
     ---@return number y Below them
-    local function addItemRows(y, label, items)
+    local function addItemRows(y, label, items, upgrades, questId)
         local left, width = getPrizeColumn()
         y = y + State.detail:addText(label, left, y, { font = "QuestFont", color = COLORS.ink, width = width }) + 6
         local columnCount = #items == 1 and 1 or 2
         local columnWidth = math.floor((width - (columnCount - 1) * PRIZE_GAP) / columnCount)
         for position, item in ipairs(items) do
             local column = (position - 1) % columnCount
-            addPrizeItem(left + column * (columnWidth + PRIZE_GAP), y, item, columnWidth)
+            addPrizeItem(left + column * (columnWidth + PRIZE_GAP), y, item, columnWidth, upgrades, questId)
             if column == columnCount - 1 or position == #items then
-                y = y + PRIZE_ICON + 8
+                y = y + PRIZE_ICON + 8 + (upgrades and upgrades.best and 12 or 0)
             end
         end
         return y
@@ -575,7 +615,7 @@ do
         local lastQuestId = questIds[#questIds]
         local name = ns.QuestText.getQuestName(lastQuestId) or ("Quest " .. lastQuestId)
         local label = #last.choices > 1 and ns.L("At the end, %s: choose one", name) or ns.L("At the end, %s:", name)
-        return addItemRows(y, label, items)
+        return addItemRows(y, label, items, ns.RewardUpgrades.get(lastQuestId), lastQuestId)
     end
 
     ---What is left, as pieces that flow and wrap whole: the game's experience icon and the amount, the coins,

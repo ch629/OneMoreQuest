@@ -313,6 +313,462 @@ test("reward upgrades redraw when spec lines become ready", function()
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
 
+test("available rewards use loaded base links and recheck without leaking spoilers", function()
+    local ns = createAddon()
+    local oldItem, oldHaveRewards = C_Item, HaveQuestRewardData
+    C_Item = {}
+    local oldLink, oldRewardCount, oldChoiceCount = GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local inLog, ready, itemReady, questLink = false, false, false, nil
+    local spoiler, reads, scores, changed = "shown", 0, {}, nil
+    ns.QuestState.isInLog = function()
+        return inLog
+    end
+    ns.QuestState.getRewards = function()
+        reads = reads + 1
+        return {
+            items = {},
+            choices = { { itemId = 42, rewardType = "choice", index = 1 } },
+            isLoading = not ready,
+        }
+    end
+    ns.Spoilers.isActive = function()
+        return true
+    end
+    ns.Spoilers.get = function()
+        return spoiler
+    end
+    HaveQuestRewardData = function()
+        return ready
+    end
+    C_Item.GetItemInfo = function(id)
+        if itemReady then
+            return "Item", "item:" .. id .. ":base"
+        end
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return questLink
+    end
+    local gain, waiting = 0.2, false
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { { icon = "spec" } }
+        end,
+        OnChanged = function(callback)
+            changed = callback
+        end,
+        GetGain = function(link)
+            scores[#scores + 1] = link
+            return gain, waiting
+        end,
+    }
+    spoiler = "quest"
+    expectEqual(ns.RewardUpgrades.get(201), nil, "quest-only rewards do not expose an available row")
+    spoiler = "hidden"
+    expectEqual(ns.RewardUpgrades.get(201), nil, "hidden rewards are not queried")
+    expectEqual(reads, 0, "spoiler guard precedes reward requests")
+    spoiler = "shown"
+    expectEqual(ns.RewardUpgrades.get(201), nil, "unloaded item is not scored")
+    expectEqual(#scores, 0, "GetGain never receives an item ID")
+    ready, itemReady = true, true
+    ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
+    local result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row.gain, 0.2, "available reward is marked")
+    expectEqual(scores[#scores], "item:42:base", "loaded base hyperlink passed to public API")
+    local warm = #scores
+    ns.handleEvent(nil, "QUEST_LOG_UPDATE")
+    ns.RewardUpgrades.get(201)
+    expectEqual(#scores, warm, "base link does not cause repeated quest log invalidation")
+
+    local after, retry = C_Timer.After
+    C_Timer.After = function(_, callback)
+        retry = callback
+    end
+    local redraws = 0
+    ns.isLoggedIn = true
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    gain = 0.3
+    changed()
+    spoiler = "hidden"
+    retry()
+    expectEqual(#scores, warm, "queued recheck obeys new spoiler choice")
+    expectEqual(redraws, 0, "hidden recheck does not redraw")
+    spoiler = "shown"
+    changed()
+    retry()
+    expectEqual(redraws, 1, "available quest callback redraws changed score")
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.3, "available score updated")
+
+    waiting = true
+    changed()
+    retry()
+    waiting, gain, retry = false, 0.4, nil
+    ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 999, true)
+    expectEqual(type(retry), "function", "comparison item schedules available quest retry")
+    retry()
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.4, "comparison item resolves available score")
+    C_Timer.After = after
+
+    inLog, questLink = true, "item:42:actual-random-suffix"
+    ns.handleEvent(nil, "QUEST_ACCEPTED", 201)
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.row.gain, 0.4, "accepted quest still scores")
+    expectEqual(scores[#scores], questLink, "actual active quest link replaces base link")
+    C_Item, HaveQuestRewardData = oldItem, oldHaveRewards
+    GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices = oldLink, oldRewardCount, oldChoiceCount
+    ForeverLevelingBiS_API = nil
+end)
+
+test("failed available quest data stays unresolved until reward data exists", function()
+    local ns = createAddon()
+    local oldHaveRewards, oldLink = HaveQuestRewardData, GetQuestLogItemLink
+    local ready, count = false, 0
+    ns.QuestState.isInLog = function()
+        return false
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = {}, isLoading = false }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    HaveQuestRewardData = function()
+        return ready
+    end
+    GetQuestLogItemLink = nil
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            count = count + 1
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function()
+            error("no reward exists to score")
+        end,
+    }
+    expectEqual(ns.RewardUpgrades.get(201), nil, "missing quest data has no result")
+    ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, false)
+    ns.RewardUpgrades.get(201)
+    expectEqual(count, 2, "failed or phased data is not cached as an empty quest")
+    ready = true
+    ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
+    ns.RewardUpgrades.get(201)
+    expectEqual(count, 3, "later quest data is read")
+    ns.RewardUpgrades.get(201)
+    expectEqual(count, 3, "loaded empty quest is cached")
+    HaveQuestRewardData, GetQuestLogItemLink, ForeverLevelingBiS_API = oldHaveRewards, oldLink, nil
+end)
+
+test("item data completion retries active and available rewards without leaking spoilers", function()
+    local ns = createAddon()
+    local oldItem, oldAfter = C_Item, C_Timer.After
+    local oldLink, oldRewardCount, oldChoiceCount = GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local ready, spoiler, calls, timers, requested = {}, "shown", 0, {}, {}
+    local realRequest = ns.Prices.requestItem
+    local inLog = true
+    C_Item = {
+        GetItemInfo = function(id)
+            if ready[id] then
+                return "Item", "item:" .. id .. ":base"
+            end
+        end,
+        RequestLoadItemDataByID = function(id)
+            requested[id] = (requested[id] or 0) + 1
+        end,
+    }
+    C_Timer.After = function(_, callback)
+        timers[#timers + 1] = callback
+    end
+    ns.QuestState.isInLog = function(id)
+        return id == 201 and inLog
+    end
+    ns.QuestState.getRewards = function(id)
+        return {
+            items = {},
+            choices = { { itemId = id, rewardType = "choice", index = 1 } },
+        }
+    end
+    ns.Spoilers.isActive = function()
+        return true
+    end
+    ns.Spoilers.get = function(_, id)
+        return id == 202 and spoiler or "shown"
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function(_, _, id)
+        if id == 201 and ready[id] then
+            return "item:201:actual"
+        end
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function(link)
+            calls = calls + 1
+            expectEqual(link == "item:201:actual" or link == "item:202:base", true, "actual or loaded base link")
+            return 0.2
+        end,
+    }
+    local redraws = 0
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    ns.Prices.requestItem = function(id)
+        requested[id] = (requested[id] or 0) + 1
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "active item pending")
+    expectEqual(ns.RewardUpgrades.get(202), nil, "available item pending")
+    expectEqual(requested[201], 1, "active item requested")
+    expectEqual(requested[202], 1, "available item requested")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 201, false)
+    expectEqual(#timers, 0, "unrelated and failed events do not retry")
+    inLog = false
+    ns.handleEvent(nil, "QUEST_ACCEPTED", 201)
+    timers = {}
+    ns.RewardUpgrades.get(202)
+    spoiler = "quest"
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 202, true)
+    expectEqual(#timers, 0, "quest-only spoiler suppresses retry")
+    spoiler = "hidden"
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 202, true)
+    expectEqual(#timers, 0, "hidden spoiler suppresses retry")
+    spoiler, ready[201], ready[202] = "shown", true, true
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 202, true)
+    expectEqual(#timers, 1, "successful burst coalesces")
+    timers[1]()
+    expectEqual(redraws, 1, "completion redraws available reward")
+    inLog = true
+    ns.handleEvent(nil, "QUEST_ACCEPTED", 201)
+    timers = {}
+    ns.RewardUpgrades.get(201)
+    expectEqual(calls, 2, "both rewards scored after completion")
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.2, "active reward marked")
+    expectEqual(ns.RewardUpgrades.get(202).row.gain, 0.2, "available reward marked")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 201, true)
+    expectEqual(#timers, 0, "duplicate completion does not retry")
+    C_Item, C_Timer.After = oldItem, oldAfter
+    ns.Prices.requestItem = realRequest
+    GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices = oldLink, oldRewardCount, oldChoiceCount
+    ForeverLevelingBiS_API = nil
+end)
+
+test("synchronous item data completion sees the pending reward snapshot", function()
+    local ns = createAddon()
+    local oldItem, oldAfter = C_Item, C_Timer.After
+    local oldLink, oldRewardCount, oldChoiceCount = GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local ready, timers, requests, redraws = false, {}, 0, 0
+    local realRequest = ns.Prices.requestItem
+    C_Timer.After = function(_, callback)
+        timers[#timers + 1] = callback
+    end
+    C_Item = {}
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return ready and "item:42:actual" or nil
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function(link)
+            expectEqual(link, "item:42:actual", "active actual link")
+            return 0.2
+        end,
+    }
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    ns.Prices.requestItem = function(id)
+        requests = requests + 1
+        ready = true
+        ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", id, true)
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "initial snapshot is unresolved")
+    expectEqual(requests, 1, "item requested once")
+    expectEqual(#timers, 1, "synchronous completion schedules deferred retry")
+    timers[1]()
+    expectEqual(redraws, 1, "deferred retry redraws")
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.2, "completed reward is cached")
+    C_Item, C_Timer.After = oldItem, oldAfter
+    ns.Prices.requestItem = realRequest
+    GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices = oldLink, oldRewardCount, oldChoiceCount
+    ForeverLevelingBiS_API = nil
+end)
+
+test("synchronous reward completion does not retry while comparison gear is pending", function()
+    local ns = createAddon()
+    local oldItem, oldAfter = C_Item, C_Timer.After
+    local oldLink, oldRewardCount, oldChoiceCount = GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local ready, comparisonReady, timers, requests, scores, redraws = false, false, {}, 0, 0, 0
+    C_Timer.After = function(_, callback)
+        timers[#timers + 1] = callback
+    end
+    C_Item = {
+        RequestLoadItemDataByID = function(id)
+            requests = requests + 1
+            ready = true
+            ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", id, true)
+        end,
+    }
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return ready and "item:42:actual" or nil
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function()
+            scores = scores + 1
+            if not comparisonReady then
+                return nil, true
+            end
+            return 0.2
+        end,
+    }
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "reward initially unresolved")
+    expectEqual(requests, 1, "real loader requests missing reward")
+    local processed = 0
+    while processed < #timers and processed < 10 do
+        processed = processed + 1
+        timers[processed]()
+    end
+    expectEqual(processed, #timers, "synchronous completion settles within bounded timer cycles")
+    expectEqual(requests, 1, "pending comparison does not request loaded reward again")
+    expectEqual(scores, 1, "comparison scored once")
+    local settledTimers = #timers
+    comparisonReady = true
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+    expectEqual(#timers, settledTimers + 1, "comparison completion schedules recheck")
+    timers[settledTimers + 1]()
+    expectEqual(redraws, 1, "resolved comparison redraws")
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.2, "resolved score is shown")
+    expectEqual(requests, 1, "comparison completion did not request reward")
+    C_Item, C_Timer.After = oldItem, oldAfter
+    GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices = oldLink, oldRewardCount, oldChoiceCount
+    ForeverLevelingBiS_API = nil
+end)
+
+test("item data completion retries a pending comparison score", function()
+    local ns = createAddon()
+    local oldAfter = C_Timer.After
+    local realRequest = ns.Prices.requestItem
+    local oldLink, oldRewardCount, oldChoiceCount = GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local waiting, timers, redraws = true, {}, 0
+    C_Timer.After = function(_, callback)
+        timers[#timers + 1] = callback
+    end
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    GetQuestLogItemLink = function()
+        return "item:42:actual"
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function()
+            if waiting then
+                return nil, true
+            end
+            return 0.2
+        end,
+    }
+    ns.Prices.requestItem = function() end
+    ns.queueRefresh = function()
+        redraws = redraws + 1
+    end
+    expectEqual(ns.RewardUpgrades.get(201), nil, "comparison is pending")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, false)
+    expectEqual(#timers, 0, "failed comparison does not retry")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+    expectEqual(#timers, 1, "comparison completion schedules retry")
+    waiting = false
+    timers[1]()
+    expectEqual(redraws, 1, "comparison completion redraws")
+    expectEqual(ns.RewardUpgrades.get(201).row.gain, 0.2, "resolved score is shown")
+    ns.handleEvent(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+    expectEqual(#timers, 1, "duplicate comparison completion does not retry")
+    C_Timer.After = oldAfter
+    ns.Prices.requestItem = realRequest
+    GetQuestLogItemLink, GetNumQuestLogRewards, GetNumQuestLogChoices = oldLink, oldRewardCount, oldChoiceCount
+    ForeverLevelingBiS_API = nil
+end)
+
 test("reward groups rank independently and defer unresolved choices", function()
     local ns = createAddon()
     local rewards = {
@@ -957,26 +1413,25 @@ test("pending reward completion redraws through quest and item events", function
     expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "completed reward is shown")
     before = redraws
     ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 42, true)
+    expectEqual(redraws, before, "settled legacy event does not redraw")
+    ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 42, true)
     expectEqual(redraws, before, "repeated item event does not redraw")
     pending = true
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     ns.RewardUpgrades.get(201)
     before = redraws
-    local retryComparison
+    local delay, slow
     C_Timer.After = function(seconds, callback)
-        if seconds == 0 then
-            retryComparison = callback
-        end
+        delay, slow = seconds, callback
     end
     ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 42, true)
-    expectEqual(type(retryComparison), "function", "overlapping reward and comparison schedules a retry")
+    expectEqual(delay, 0, "overlapping reward and compared item defers the comparison retry")
     pending = false
     C_Timer.After = after
-    retryComparison()
+    slow()
     expectEqual(redraws, before + 1, "deferred retry sees the completed comparison")
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
-
 test("item data completion retries pending rewards and comparison scores", function()
     local ns = createAddon()
     local link, waiting, requested, retry, redraws = nil, true, 0, nil, 0

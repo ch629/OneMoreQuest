@@ -168,6 +168,159 @@ test("rewards: this quest only drops the chain's prize and the experience; hidde
     ns.QuestState.getRewards = getRewards
 end)
 
+test("chain prize draws the final quest's upgrade marks and clears them on reuse", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local choices = {
+        { name = "First", itemId = 41, questId = 103, rewardType = "choice", index = 1 },
+        { name = "Second", itemId = 42, questId = 103, rewardType = "choice", index = 2 },
+    }
+    ns.QuestState.getRewards = function(id)
+        return { experience = 0, money = 0, items = {}, choices = id == 103 and choices or {} }
+    end
+    local calls, pending = {}, false
+    ns.RewardUpgrades.get = function(id)
+        calls[#calls + 1] = id
+        if id == 103 then
+            return {
+                items = {
+                    ["choice:1"] = { gain = 0.1, line = 1, icon = "chain-spec" },
+                    ["choice:2"] = { gain = 0.2, line = 2 },
+                },
+                best = not pending and "choice:2" or nil,
+            }
+        end
+    end
+    local canvas, icons, texts = ns.Log.getPageCanvas(), {}, {}
+    local addIcon, addText = canvas.addIcon, canvas.addText
+    canvas.addIcon = function(self, x, y, size, texture, ...)
+        icons[#icons + 1] = tostring(texture)
+        return addIcon(self, x, y, size, texture, ...)
+    end
+    canvas.addText = function(self, text, ...)
+        texts[#texts + 1] = tostring(text)
+        return addText(self, text, ...)
+    end
+    local function redraw()
+        icons, texts, calls = {}, {}, {}
+        draw(101)
+        return table.concat(icons, ","), table.concat(texts, ","), table.concat(calls, ",")
+    end
+    local drawnIcons, drawnText, drawnCalls = redraw()
+    expectEqual(has(drawnIcons, "chain-spec"), true, "final choice shows its spec")
+    expectEqual(has(drawnText, "+"), true, "missing spec icon has fallback")
+    expectEqual(has(drawnText, "Best"), true, "final choice shows best")
+    expectEqual(has(drawnCalls, "103"), true, "final quest is scored")
+    local button
+    for index = 1, canvas.pools.buttons.usedCount do
+        local candidate = canvas.pools.buttons[index]
+        if type(candidate.data) == "table" and candidate.data.item == choices[2] then
+            button = candidate
+        end
+    end
+    expectEqual(button ~= nil, true, "final choice has a button")
+    local lines, addLine = {}, rawget(GameTooltip, "AddLine")
+    GameTooltip.AddLine = function(_, text)
+        lines[#lines + 1] = text
+    end
+    button.handleEnter(button, button.data)
+    expectEqual(has(table.concat(lines, ","), "Off-spec score: +0.2"), true, "tooltip shows off-spec score")
+    expectEqual(has(table.concat(lines, ","), "Best upgrade choice"), true, "tooltip shows best choice")
+    pending = true
+    _, drawnText = redraw()
+    expectEqual(has(drawnText, "Best"), false, "pending winner is not shown")
+    expectEqual(button.data.isBestUpgrade, false, "pooled button clears prior best")
+    choices[2].questId = 102
+    pending = false
+    _, drawnText = redraw()
+    expectEqual(has(drawnText, "Best"), false, "another quest's item never receives the mark")
+    expectEqual(button.data.item, choices[2], "same button reused for unmarked item")
+    expectEqual(not button.data.upgrade, true, "pooled button clears prior upgrade")
+    expectEqual(button.data.isBestUpgrade, false, "pooled button clears best for unmarked item")
+    lines = {}
+    button.handleEnter(button, button.data)
+    expectEqual(has(table.concat(lines, ","), "score:"), false, "unmarked tooltip has no stale score")
+    expectEqual(has(table.concat(lines, ","), "Best upgrade choice"), false, "unmarked tooltip has no stale best")
+    GameTooltip.AddLine = addLine
+    ns.Spoilers.setChoice("rewards", "quest")
+    drawnIcons, drawnText, drawnCalls = redraw()
+    expectEqual(has(drawnIcons, "chain-spec"), false, "quest-only spoilers hide chain marks")
+    expectEqual(has(drawnText, "Best"), false, "reused canvas does not show prior best")
+    expectEqual(has(drawnCalls, "103"), false, "hidden chain is not scored")
+end)
+
+test("loaded non-active chain rewards refresh their upgrade marks on the quest data event", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local oldHaveRewards, oldLink = HaveQuestRewardData, GetQuestLogItemLink
+    local oldRewardCount, oldChoiceCount = GetNumQuestLogRewards, GetNumQuestLogChoices
+    local oldChoiceInfo, oldItem = GetQuestLogChoiceInfo, C_Item
+    local oldRequest, oldAPI = C_QuestLog.RequestLoadQuestByID, ForeverLevelingBiS_API
+    local ready, requests, scores = false, {}, {}
+    HaveQuestRewardData = function(id)
+        return id ~= 103 or ready
+    end
+    C_QuestLog.RequestLoadQuestByID = function(id)
+        requests[id] = true
+    end
+    GetNumQuestLogRewards = function()
+        return 0
+    end
+    GetNumQuestLogChoices = function(id)
+        return id == 103 and 1 or 0
+    end
+    GetQuestLogChoiceInfo = function(_, id)
+        if id == 103 then
+            return "Chain gear", "gear-icon", 1, 2, true, 42
+        end
+    end
+    GetQuestLogItemLink = function()
+        return nil
+    end
+    C_Item = {
+        GetItemInfo = function(id)
+            if id == 42 and ready then
+                return "Chain gear", "item:42:base", 2
+            end
+        end,
+    }
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { { icon = "loaded-spec" } }
+        end,
+        OnChanged = function() end,
+        GetGain = function(link, line, opts)
+            scores[#scores + 1] = link
+            expectEqual(line, 1, "main spec scored")
+            expectEqual(opts, nil, "public API receives no options")
+            return 0.2
+        end,
+    }
+    local draw = openWindow(ns)
+    local canvas, icons = ns.Log.getPageCanvas(), {}
+    local addIcon = canvas.addIcon
+    canvas.addIcon = function(self, x, y, size, texture, ...)
+        icons[#icons + 1] = tostring(texture)
+        return addIcon(self, x, y, size, texture, ...)
+    end
+    draw(101)
+    expectEqual(ns.QuestState.isInLog(103), false, "final quest is not active")
+    expectEqual(requests[103], true, "unloaded final quest requested")
+    expectEqual(#scores, 0, "unloaded reward is not scored")
+    expectEqual(has(table.concat(icons, ","), "loaded-spec"), false, "no mark before data arrives")
+    icons, ready = {}, true
+    ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 103, true)
+    expectEqual(scores[#scores], "item:42:base", "event scores the loaded base hyperlink")
+    expectEqual(has(table.concat(icons, ","), "loaded-spec"), true, "event redraws chain prize with spec mark")
+    HaveQuestRewardData, GetQuestLogItemLink = oldHaveRewards, oldLink
+    GetNumQuestLogRewards, GetNumQuestLogChoices = oldRewardCount, oldChoiceCount
+    GetQuestLogChoiceInfo, C_Item = oldChoiceInfo, oldItem
+    C_QuestLog.RequestLoadQuestByID, ForeverLevelingBiS_API = oldRequest, oldAPI
+end)
+
 test("reward upgrade marks follow icons and clear on reuse and hidden rewards", function()
     local ns, state = createAddon()
     setQuest(state, 101, false)

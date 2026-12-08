@@ -866,6 +866,7 @@ local function addNextQuestRow(top, quest, indent, subText)
         chainText = not Told.isChainHidden and List.composeChainText(quest) or nil,
         chainIcon = not quest.chainIndex and ns.LogStyle.UNLOCK_ICON or nil,
         warnings = isAvailable and ns.Warnings.getQuestWarnings(quest.questId, true) or nil,
+        rewardUpgrade = ns.RewardUpgrades.get(quest.questId),
     })
 end
 
@@ -912,6 +913,7 @@ local function addSectionQuestRow(y, quest, indent, view, sectionIndex)
         chainText = not Told.isChainHidden and List.composeChainText(quest) or nil,
         chainIcon = not quest.chainIndex and ns.LogStyle.UNLOCK_ICON or nil,
         warnings = not isInLog and ns.Warnings.getQuestWarnings(quest.questId, true) or nil,
+        rewardUpgrade = ns.RewardUpgrades.get(quest.questId),
         handleClick = isInLog and openInLog or nil, -- a quest in the log opens there
     })
 end

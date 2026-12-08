@@ -15,6 +15,12 @@ local function invalidate()
     cache = {}
 end
 
+local function rewardsShown(questId)
+    return type(questId) == "number"
+        and questId > 0
+        and (not ns.Spoilers.isActive() or ns.Spoilers.get("rewards", questId) == "shown")
+end
+
 ns.Integrations.defineKind("rewardUpgrades", {
     policy = "pick",
     label = "Reward upgrades",
@@ -65,11 +71,17 @@ end
 
 local function getItems(questId)
     local rewards = ns.QuestState.getRewards(questId)
+    local inLog = ns.QuestState.isInLog(questId)
     local items = {}
     for _, group in ipairs({ rewards.items, rewards.choices }) do
         for _, item in ipairs(group) do
             local link = GetQuestLogItemLink and GetQuestLogItemLink(item.rewardType, item.index, questId)
-            items[#items + 1] = { item = item, itemId = item.itemId, link = link }
+            local questLink = link
+            if not inLog and not link and item.itemId and C_Item and C_Item.GetItemInfo then
+                local _, itemLink = C_Item.GetItemInfo(item.itemId)
+                link = itemLink
+            end
+            items[#items + 1] = { item = item, itemId = item.itemId, link = link, questLink = questLink }
         end
     end
     for _, pair in ipairs({
@@ -89,12 +101,20 @@ local function getItems(questId)
                     itemId = id
                 end
                 local link = GetQuestLogItemLink and GetQuestLogItemLink(pair[1], index, questId)
-                items[#items + 1] =
-                    { item = { rewardType = pair[1], index = index, itemId = itemId }, itemId = itemId, link = link }
+                items[#items + 1] = {
+                    item = { rewardType = pair[1], index = index, itemId = itemId },
+                    itemId = itemId,
+                    link = link,
+                    questLink = link,
+                }
             end
         end
     end
-    return items, rewards.isLoading
+    local loading = rewards.isLoading
+    if not inLog and HaveQuestRewardData and not HaveQuestRewardData(questId) then
+        loading = true
+    end
+    return items, loading
 end
 
 local function scoreLine(api, items, line, pendingItems, groups)
@@ -268,11 +288,7 @@ queueRecheck = function(all)
         retryQueued, recheckAll = false, false
         local redraw = false
         for questId, saved in pairs(cache) do
-            if
-                (checkAll or saved.pendingItems.score)
-                and ns.QuestState.isInLog(questId)
-                and (not ns.Spoilers.isActive() or ns.Spoilers.get("rewards", questId) == "shown")
-            then
+            if (checkAll or saved.pendingItems.score) and rewardsShown(questId) then
                 local provider = activeProvider()
                 if provider then
                     local ok, result = ns.Integrations.try(provider, "get", questId)
@@ -317,11 +333,7 @@ local function itemDataLoaded(itemId, isLoaded)
         return
     end
     for questId, saved in pairs(cache) do
-        if
-            (saved.pendingItems[itemId] or saved.pendingItems.score)
-            and ns.QuestState.isInLog(questId)
-            and (not ns.Spoilers.isActive() or ns.Spoilers.get("rewards", questId) == "shown")
-        then
+        if (saved.pendingItems[itemId] or saved.pendingItems.score) and rewardsShown(questId) then
             queueRecheck(true)
             return
         end
@@ -337,7 +349,7 @@ local function rewardsChanged(questId, saved)
         else
             choices = choices + 1
         end
-        if GetQuestLogItemLink and GetQuestLogItemLink(item.rewardType, item.index, questId) ~= entry.link then
+        if GetQuestLogItemLink and GetQuestLogItemLink(item.rewardType, item.index, questId) ~= entry.questLink then
             return true
         end
         local info
@@ -415,10 +427,7 @@ ns.PublicAPI.getOwnInterface().RegisterIntegration({
 })
 
 function RewardUpgrades.get(questId)
-    if
-        not ns.QuestState.isInLog(questId)
-        or (ns.Spoilers.isActive() and ns.Spoilers.get("rewards", questId) ~= "shown")
-    then
+    if not rewardsShown(questId) then
         return nil
     end
     return ns.Integrations.ask("rewardUpgrades", "get", questId)
