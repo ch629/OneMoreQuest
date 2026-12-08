@@ -118,11 +118,12 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     scores[1] = {}
     callback()
     result = ns.RewardUpgrades.get(201)
-    expectEqual(result.best, "choice:2", "first eligible offspec, not largest across specs")
+    expectEqual(result.best, "choice:1", "largest upgrade across offspecs")
     expectEqual(result.items["choice:2"].line, 2, "offspec line")
+    expectEqual(result.items["choice:1"].line, 3, "strongest offspec line for each item")
     pendingLink = "choice:1:suffix:3"
     callback()
-    expectEqual(ns.RewardUpgrades.get(201).best, "choice:2", "later pending offspec does not erase earlier best")
+    expectEqual(ns.RewardUpgrades.get(201).best, nil, "later pending offspec withholds best")
     pendingLink = nil
     scores[2], scores[3] = scores[3], scores[2]
     callback()
@@ -133,7 +134,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     callback()
     expectEqual(ns.RewardUpgrades.get(201), nil, "loading is unknown")
     pending = false
-    expectEqual(ns.RewardUpgrades.get(201).best, "choice:2", "loading not cached")
+    expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "loading not cached")
     rewards.choices[2] = nil
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     expectEqual(ns.RewardUpgrades.get(201), nil, "missing main choice prevents offspec precedence")
@@ -211,6 +212,126 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
 
+test("reward groups rank independently and defer unresolved choices", function()
+    local ns = createAddon()
+    local rewards = {
+        items = { { itemId = 10, rewardType = "reward", index = 1 } },
+        choices = {
+            { itemId = 11, rewardType = "choice", index = 1 },
+            { itemId = 12, rewardType = "choice", index = 2 },
+        },
+    }
+    local scores, waiting, missingLink, changed = {}, nil, nil, nil
+    ns.QuestState.isInLog = function()
+        return true
+    end
+    ns.QuestState.getRewards = function()
+        return rewards
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    GetNumQuestLogRewards = function()
+        return 1
+    end
+    GetNumQuestLogChoices = function()
+        return 2
+    end
+    GetQuestLogItemLink = function(kind, index)
+        local key = kind .. ":" .. index
+        if key ~= missingLink then
+            return key
+        end
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {}, {}, {} }
+        end,
+        OnChanged = function(callback)
+            changed = callback
+        end,
+        GetGain = function(link, line)
+            if waiting == link .. ":" .. line then
+                return nil, true
+            end
+            return scores[line] and scores[line][link]
+        end,
+    }
+    scores = {
+        [1] = { ["reward:1"] = 0.2 },
+        [2] = { ["reward:1"] = 0.9, ["choice:1"] = 0.3, ["choice:2"] = 0.4 },
+        [3] = { ["choice:1"] = 0.6, ["choice:2"] = 0.4 },
+    }
+    local result = ns.RewardUpgrades.get(201)
+    expectEqual(result.items["reward:1"].gain, 0.2, "guaranteed main ignores offspec")
+    expectEqual(result.items["choice:1"].gain, 0.6, "choice uses largest offspec gain")
+    expectEqual(result.items["choice:1"].line, 3, "strongest line retained")
+    expectEqual(result.items["choice:2"].line, 2, "equal per-item gains retain earlier line")
+    expectEqual(result.best, "choice:1", "choice winner is independent of guaranteed main")
+
+    scores = {
+        [1] = { ["choice:1"] = 0.1, ["choice:2"] = 0.2 },
+        [2] = { ["reward:1"] = 0.5, ["choice:1"] = 0.9 },
+    }
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.items["reward:1"].gain, 0.5, "guaranteed offspec survives choice main")
+    expectEqual(result.items["choice:1"].gain, 0.1, "choice main ignores offspec")
+    expectEqual(result.best, "choice:2", "best main choice")
+
+    waiting = "reward:1:1"
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, "choice:2", "pending guaranteed main does not suppress choice")
+    expectEqual(result.items["reward:1"], nil, "pending main defers guaranteed offspec")
+    waiting = "choice:1:1"
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "pending choice main withholds winner")
+    expectEqual(result.items["reward:1"].gain, 0.5, "pending choice does not suppress guaranteed offspec")
+
+    waiting = nil
+    scores = {
+        [1] = { ["reward:1"] = 0.1 },
+        [2] = { ["choice:1"] = 0.4, ["choice:2"] = 0.4 },
+        [3] = { ["choice:1"] = 0.4 },
+    }
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, "choice:1", "equal choice gains retain earliest choice")
+    expectEqual(result.items["choice:1"].line, 2, "equal line gains retain earliest line")
+    waiting = "choice:2:2"
+    changed()
+    expectEqual(ns.RewardUpgrades.get(201).best, nil, "earlier pending offspec can change winner")
+    waiting = "choice:2:3"
+    expectEqual(ns.RewardUpgrades.get(201).best, nil, "later pending offspec can change winner")
+
+    waiting, missingLink = nil, "choice:2"
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "missing choice link withholds winner")
+    expectEqual(result.items["reward:1"].gain, 0.1, "missing choice link leaves guaranteed mark")
+    missingLink = nil
+    rewards.isLoading = true
+    expectEqual(ns.RewardUpgrades.get(201).best, nil, "incomplete reward list withholds winner")
+    rewards.isLoading = false
+    expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "winner returns when loading completes")
+
+    rewards.choices = { { itemId = 12, rewardType = "choice", index = 2 } }
+    changed()
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "unreadable earlier slot withholds winner")
+    rewards.choices = { { itemId = 11, rewardType = "choice", index = 1 } }
+    GetNumQuestLogChoices = function()
+        return 1
+    end
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "single selectable upgrade has no best marker")
+    expectEqual(result.items["choice:1"].gain, 0.4, "single selectable upgrade keeps its mark")
+    ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
 test("built-in resumes callbacks and deferred retries after same-id takeover", function()
     local ns = createAddon()
     local waiting, gain, changed = false, 0.2, nil
@@ -245,7 +366,7 @@ test("built-in resumes callbacks and deferred retries after same-id takeover", f
             return gain, waiting
         end,
     }
-    expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "built-in initially active")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "built-in initially active")
     local registered = OneMoreQuestAPI.GetInterface(1).RegisterIntegration({
         id = "ForeverLevelingBiS",
         by = "ForeverLevelingBiS",
@@ -348,9 +469,9 @@ test("deferred score retries guard errors and continue with other quests", funct
     retry()
     expectEqual(ns.Integrations.getErrorCount("ForeverLevelingBiS"), 1, "failure counted by provider guard")
     expectEqual(redraws, 1, "other quest still triggers a redraw")
-    expectEqual(ns.RewardUpgrades.get(202).best, "choice:1", "other quest completed")
+    expectEqual(ns.RewardUpgrades.get(202).items["choice:1"].gain, 0.2, "other quest completed")
     failing = false
-    expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "failed snapshot remains retryable")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "failed snapshot remains retryable")
     ns.isLoggedIn = true
     failing = true
     changed()
@@ -496,7 +617,7 @@ test("quest log update redraws when a reward item id arrives", function()
     itemId = 42
     ns.handleEvent(nil, "QUEST_LOG_UPDATE")
     expectEqual(redraws, before + 1, "item id arrival redraws with unchanged link and count")
-    expectEqual(drawn and drawn.best, "choice:1", "redraw shows the upgrade")
+    expectEqual(drawn and drawn.items["choice:1"].gain, 0.2, "redraw shows the upgrade")
     before = redraws
     ns.handleEvent(nil, "QUEST_LOG_UPDATE")
     expectEqual(redraws, before, "unchanged settled reward does not redraw")
@@ -558,7 +679,7 @@ test("quest data events refresh only the affected reward snapshot", function()
     itemId, waiting = 42, false
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     expectEqual(redraws, before + 1, "item id arrival redraws despite unchanged link and count")
-    expectEqual(drawn and drawn.best, "choice:1", "redraw shows the completed reward")
+    expectEqual(drawn and drawn.items["choice:1"].gain, 0.2, "redraw shows the completed reward")
     before = redraws
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     expectEqual(redraws, before, "unchanged settled quest data does not redraw")
@@ -583,7 +704,7 @@ test("quest data events refresh only the affected reward snapshot", function()
     waiting = false
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     expectEqual(redraws, before + 1, "pending score completion redraws with unchanged item data")
-    expectEqual(drawn and drawn.best, "choice:1", "redraw shows resolved score")
+    expectEqual(drawn and drawn.items["choice:1"].gain, 0.2, "redraw shows resolved score")
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
 end)
 
@@ -660,7 +781,7 @@ test("pending reward completion redraws through quest and item events", function
     C_Timer.After = after
     retry()
     expectEqual(redraws, before + 1, "compared item completion redraws without an FLB callback")
-    expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "completed reward is shown")
+    expectEqual(ns.RewardUpgrades.get(201).items["choice:1"].gain, 0.2, "completed reward is shown")
     before = redraws
     ns.handleEvent(nil, "GET_ITEM_INFO_RECEIVED", 42, true)
     expectEqual(redraws, before, "repeated item event does not redraw")

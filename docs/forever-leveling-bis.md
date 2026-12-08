@@ -8,10 +8,12 @@ best carried, or equipment set), returning a raw score difference or nil and a l
 The integration passes no carried-item options and uses `UPGRADE_GAIN`. `GetSpecLines()` supplies main and off-spec
 lines; `OnChanged` reports equipment, level, spec and weight changes.
 
-The optional integration evaluates active quests, respects reward spoilers and its own switch, and prefers main-spec
-upgrades over off-spec. It ranks choices separately from guaranteed rewards: the first eligible off-spec line supplies
-its best choice, without comparing scores across lines. Earlier pending lines defer the winner. FLB's quest-specific and
-off-spec switches are not exposed by its documented API, so exact parity with those settings is not claimed.
+The optional integration evaluates active quests, respects reward spoilers and its own switch, and ranks choices
+separately from guaranteed rewards. Each group prefers main-spec upgrades; otherwise each item uses its largest eligible
+gain across off-spec lines. The largest choice gain wins, with the earliest choice breaking ties; a single selectable
+upgrade keeps its upgrade mark but has no best marker. An unresolved choice score or slot defers the winner, without
+blocking independently settled guaranteed rewards. FLB's quest-specific and off-spec switches are not exposed by its
+documented API, so exact parity with those settings is not claimed.
 
 Missing spec lines, reward slots, IDs or links are unknown, not non-upgrades; incomplete reward lists never become
 definitive. Missing items use the deduplicated loader. Settled results are cached per active quest; pending snapshots

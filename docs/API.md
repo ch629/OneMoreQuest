@@ -500,6 +500,7 @@ version 1: their contracts are OneMoreQuest's own tables (the quest database's f
 party messages).
 Some built-in integrations also use private provider kinds. These are not listed by `OMQ.GetKinds()` and cannot be
 registered by external addons.
+For kinds with public rules, built-ins use those rules too.
 
 ## Reading
 

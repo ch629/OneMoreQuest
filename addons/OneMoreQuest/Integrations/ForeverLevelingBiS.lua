@@ -90,49 +90,35 @@ local function getItems(questId)
     return items, rewards.isLoading
 end
 
-local function mergeOffspec(offspec, result, best)
-    offspec = offspec or { items = {} }
-    for key, value in pairs(result.items) do
-        offspec.items[key] = offspec.items[key] or value
-    end
-    if best and not offspec.best then
-        offspec.best = best.key
-        for key, value in pairs(result.items) do
-            if key:match("^choice:") then
-                offspec.items[key] = value
-            end
-        end
-    end
-    return offspec
-end
-
-local function scoreLine(api, items, line, pendingItems)
-    local result, best, pending, choicePending = { items = {} }, nil, false, false
+local function scoreLine(api, items, line, pendingItems, groups)
     for _, entry in ipairs(items) do
         local item = entry.item
-        local gain, waiting
-        if item.itemId and type(entry.link) == "string" and entry.link ~= "" then
-            gain, waiting = api.GetGain(entry.link, line)
-            pendingItems.score = pendingItems.score or waiting
-        else
-            waiting = true
-        end
-        if waiting then
-            pending = true
-            choicePending = choicePending or item.rewardType == "choice"
-            if item.itemId then
-                pendingItems[item.itemId] = true
+        local group = groups[item.rewardType]
+        if line == 1 or (not group.hasMain and not group.mainPending) then
+            local gain, waiting
+            if item.itemId and type(entry.link) == "string" and entry.link ~= "" then
+                gain, waiting = api.GetGain(entry.link, line)
+                pendingItems.score = pendingItems.score or waiting
+            else
+                waiting = true
             end
-            ns.Prices.requestItem(item.itemId)
-        elseif type(gain) == "number" and gain >= api.UPGRADE_GAIN then
-            local key = item.rewardType .. ":" .. item.index
-            result.items[key] = { gain = gain, line = line }
-            if item.rewardType == "choice" and (not best or gain > best.gain) then
-                best = { key = key, gain = gain }
+            if waiting then
+                group.pending = true
+                group.mainPending = group.mainPending or line == 1
+                if item.itemId then
+                    pendingItems[item.itemId] = true
+                end
+                ns.Prices.requestItem(item.itemId)
+            elseif type(gain) == "number" and gain >= api.UPGRADE_GAIN then
+                local key = item.rewardType .. ":" .. item.index
+                local previous = group.items[key]
+                if not previous or gain > previous.gain then
+                    group.items[key] = { gain = gain, line = line }
+                end
+                group.hasMain = group.hasMain or line == 1
             end
         end
     end
-    return result, not choicePending and best or nil, pending, choicePending
 end
 
 evaluate = function(questId)
@@ -156,29 +142,34 @@ evaluate = function(questId)
     end
     local items, loading = getItems(questId)
     local pendingItems = {}
-    local offspec, anyPending, earlierChoicePending = nil, loading, false
+    local groups = { reward = { items = {} }, choice = { items = {} } }
     for line = 1, #lines do
-        local result, best, pending, choicePending = scoreLine(api, items, line, pendingItems)
-        anyPending = anyPending or pending
-        if line == 1 and next(result.items) then
-            if not loading and best then
-                result.best = best.key
+        scoreLine(api, items, line, pendingItems, groups)
+    end
+    local result, best, choices = { items = {} }, nil, 0
+    for _, entry in ipairs(items) do
+        local item = entry.item
+        local key = item.rewardType .. ":" .. item.index
+        local mark = groups[item.rewardType].items[key]
+        result.items[key] = mark
+        if item.rewardType == "choice" then
+            choices = choices + 1
+            if mark and (not best or mark.gain > best.gain or (mark.gain == best.gain and item.index < best.index)) then
+                best = { key = key, gain = mark.gain, index = item.index }
             end
-            cache[questId] =
-                { api = api, result = result, items = items, pending = anyPending, pendingItems = pendingItems }
-            return result
-        end
-        if line == 1 and anyPending then
-            cache[questId] = { api = api, items = items, pending = true, pendingItems = pendingItems }
-            return nil
-        end
-        if line > 1 then
-            offspec = mergeOffspec(offspec, result, not earlierChoicePending and best or nil)
-            earlierChoicePending = earlierChoicePending or choicePending
         end
     end
-    local result = offspec and next(offspec.items) and offspec or nil
-    cache[questId] = { api = api, result = result, items = items, pending = anyPending, pendingItems = pendingItems }
+    if choices > 1 and not loading and not groups.choice.pending and best then
+        result.best = best.key
+    end
+    result = next(result.items) and result or nil
+    cache[questId] = {
+        api = api,
+        result = result,
+        items = items,
+        pending = loading or groups.reward.pending or groups.choice.pending,
+        pendingItems = pendingItems,
+    }
     return result
 end
 
