@@ -6,6 +6,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
             { itemId = 11, rewardType = "choice", index = 1 },
             { itemId = 12, rewardType = "choice", index = 2 },
         },
+        isInLog = true,
     }
     ns.QuestState.isInLog = function(id)
         return id == 201
@@ -141,7 +142,7 @@ test("Forever Leveling BiS reward upgrades follow readiness, choices, specs and 
     expectEqual(ns.RewardUpgrades.get(201), nil, "loading is unknown")
     pending = false
     expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "loading not cached")
-    rewards.choices[2] = nil
+    rewards.choices[2] = { rewardType = "choice", index = 2 }
     ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, true)
     expectEqual(ns.RewardUpgrades.get(201), nil, "missing main choice prevents offspec precedence")
     rewards.choices[2] = { itemId = 12, rewardType = "choice", index = 2 }
@@ -249,7 +250,7 @@ test("reward upgrades redraw when spec lines become ready", function()
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -327,8 +328,9 @@ test("available rewards use loaded base links and recheck without leaking spoile
         reads = reads + 1
         return {
             items = {},
-            choices = { { itemId = 42, rewardType = "choice", index = 1 } },
+            choices = { { name = "Item", itemId = 42, rewardType = "choice", index = 1 } },
             isLoading = not ready,
+            isInLog = inLog,
         }
     end
     ns.Spoilers.isActive = function()
@@ -436,7 +438,7 @@ test("failed available quest data stays unresolved until reward data exists", fu
         return false
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = {}, isLoading = false }
+        return { items = {}, choices = {}, isLoading = false, isUnavailable = not ready }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -496,7 +498,8 @@ test("item data completion retries active and available rewards without leaking 
     ns.QuestState.getRewards = function(id)
         return {
             items = {},
-            choices = { { itemId = id, rewardType = "choice", index = 1 } },
+            choices = { { name = "Item", itemId = id, rewardType = "choice", index = 1 } },
+            isInLog = id == 201 and inLog,
         }
     end
     ns.Spoilers.isActive = function()
@@ -587,7 +590,7 @@ test("synchronous item data completion sees the pending reward snapshot", functi
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -652,7 +655,7 @@ test("synchronous reward completion does not retry while comparison gear is pend
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -720,7 +723,7 @@ test("item data completion retries a pending comparison score", function()
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -777,6 +780,7 @@ test("reward groups rank independently and defer unresolved choices", function()
             { itemId = 11, rewardType = "choice", index = 1 },
             { itemId = 12, rewardType = "choice", index = 2 },
         },
+        isInLog = true,
     }
     local scores, waiting, missingLink, changed = {}, nil, nil, nil
     local lines = { { icon = "main" }, { icon = "off-two" }, { icon = "off-three" } }
@@ -898,7 +902,7 @@ test("reward groups rank independently and defer unresolved choices", function()
     rewards.isLoading = false
     expectEqual(ns.RewardUpgrades.get(201).best, "choice:1", "winner returns when loading completes")
 
-    rewards.choices = { { itemId = 12, rewardType = "choice", index = 2 } }
+    rewards.choices = { { rewardType = "choice", index = 1 }, { itemId = 12, rewardType = "choice", index = 2 } }
     changed()
     result = ns.RewardUpgrades.get(201)
     expectEqual(result.best, nil, "unreadable earlier slot withholds winner")
@@ -918,7 +922,7 @@ test("reward spec icons accept only texture IDs or paths and v4 does not parse l
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = { { itemId = 10, rewardType = "reward", index = 1 } }, choices = {} }
+        return { items = { { itemId = 10, rewardType = "reward", index = 1 } }, choices = {}, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -968,7 +972,7 @@ test("built-in resumes callbacks and deferred retries after same-id takeover", f
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -1049,7 +1053,7 @@ test("deferred score retries guard errors and continue with other quests", funct
         return id == 201 or id == 202
     end
     ns.QuestState.getRewards = function(id)
-        return { items = {}, choices = { { itemId = id, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = id, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -1107,6 +1111,118 @@ test("deferred score retries guard errors and continue with other quests", funct
     expectEqual(ns.Integrations.getErrorCount("ForeverLevelingBiS"), 2, "callback recheck also uses guard")
     expectEqual(redraws, 1, "error is not mistaken for a successful nil result")
     ForeverLevelingBiS_API, GetNumQuestLogRewards, GetNumQuestLogChoices, GetQuestLogItemLink = nil, nil, nil, nil
+end)
+
+test("scoring reads reward data once without reading amounts", function()
+    local ns = createAddon()
+    local oldHave, oldRewardCount, oldChoiceCount = HaveQuestRewardData, GetNumQuestLogRewards, GetNumQuestLogChoices
+    local oldRewardInfo, oldChoiceInfo = GetQuestLogRewardInfo, GetQuestLogChoiceInfo
+    local oldXP, oldMoney, oldLink = GetQuestLogRewardXP, GetQuestLogRewardMoney, GetQuestLogItemLink
+    local reads = { log = 0, have = 0, rewardCount = 0, choiceCount = 0, rewardInfo = 0, choiceInfo = 0 }
+    ns.QuestState.isInLog = function()
+        reads.log = reads.log + 1
+        return false
+    end
+    ns.Spoilers.isActive = function()
+        return false
+    end
+    HaveQuestRewardData = function()
+        reads.have = reads.have + 1
+        return true
+    end
+    GetNumQuestLogRewards = function()
+        reads.rewardCount = reads.rewardCount + 1
+        return 1
+    end
+    GetNumQuestLogChoices = function()
+        reads.choiceCount = reads.choiceCount + 1
+        return 2
+    end
+    GetQuestLogRewardInfo = function()
+        reads.rewardInfo = reads.rewardInfo + 1
+        return "Reward", nil, 1, nil, nil, 10
+    end
+    GetQuestLogChoiceInfo = function(index)
+        reads.choiceInfo = reads.choiceInfo + 1
+        if index == 1 then
+            return "Choice", nil, 1, nil, nil, 11
+        end
+        return nil, nil, nil, nil, nil, 12
+    end
+    GetQuestLogRewardXP = function()
+        error("scoring must not read XP")
+    end
+    GetQuestLogRewardMoney = function()
+        error("scoring must not read money")
+    end
+    GetQuestLogItemLink = function(kind, index)
+        return kind .. ":" .. index .. ":actual"
+    end
+    ForeverLevelingBiS_API = {
+        version = 5,
+        UPGRADE_GAIN = 0.05,
+        GetSpecLines = function()
+            return { {} }
+        end,
+        OnChanged = function() end,
+        GetGain = function(link)
+            return link == "choice:2:actual" and 0.3 or 0.2
+        end,
+    }
+    local result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, "choice:2", "unnamed slot uses its item ID and actual link")
+    expectEqual(reads.log, 1, "log checked once")
+    expectEqual(reads.have, 1, "availability checked once")
+    expectEqual(reads.rewardCount, 1, "reward count checked once")
+    expectEqual(reads.choiceCount, 1, "choice count checked once")
+    expectEqual(reads.rewardInfo, 1, "reward info checked once")
+    expectEqual(reads.choiceInfo, 2, "each choice info checked once")
+    local oldItem = C_Item
+    C_Item = {
+        GetItemInfo = function()
+            return "Base item", "item:12"
+        end,
+    }
+    GetQuestLogItemLink = function(kind, index)
+        if kind ~= "choice" or index ~= 2 then
+            return kind .. ":" .. index .. ":actual"
+        end
+    end
+    ns.handleEvent(nil, "QUEST_LOG_UPDATE")
+    result = ns.RewardUpgrades.get(201)
+    expectEqual(result.best, nil, "unnamed slot without its actual link stays unresolved")
+    C_Item = oldItem
+    HaveQuestRewardData, GetNumQuestLogRewards, GetNumQuestLogChoices = oldHave, oldRewardCount, oldChoiceCount
+    GetQuestLogRewardInfo, GetQuestLogChoiceInfo = oldRewardInfo, oldChoiceInfo
+    GetQuestLogRewardXP, GetQuestLogRewardMoney, GetQuestLogItemLink = oldXP, oldMoney, oldLink
+    ForeverLevelingBiS_API = nil
+end)
+
+test("failed reward load stays unavailable to scoring until the game has data", function()
+    local ns = createAddon()
+    local oldHave, oldRequest = HaveQuestRewardData, C_QuestLog.RequestLoadQuestByID
+    local ready, requests = false, 0
+    ns.QuestState.isInLog = function()
+        return false
+    end
+    HaveQuestRewardData = function()
+        return ready
+    end
+    C_QuestLog.RequestLoadQuestByID = function()
+        requests = requests + 1
+    end
+    local rewards = ns.QuestState.getRewards(201, { forScoring = true })
+    expectEqual(rewards.isLoading, true, "request is pending")
+    expectEqual(rewards.isUnavailable, true, "rewards are unavailable")
+    ns.handleEvent(nil, "QUEST_DATA_LOAD_RESULT", 201, false)
+    rewards = ns.QuestState.getRewards(201, { forScoring = true })
+    expectEqual(rewards.isLoading, false, "failed request is no longer pending")
+    expectEqual(rewards.isUnavailable, true, "failed or phased quest is still unavailable")
+    expectEqual(requests, 1, "failed request is not repeated")
+    ready = true
+    rewards = ns.QuestState.getRewards(201, { forScoring = true })
+    expectEqual(rewards.isUnavailable, false, "later reward data clears unavailable state")
+    HaveQuestRewardData, C_QuestLog.RequestLoadQuestByID = oldHave, oldRequest
 end)
 
 test("missing reward APIs leave actual reward reader and event comparisons safe", function()
@@ -1195,6 +1311,7 @@ test("quest log update redraws when a reward item id arrives", function()
         return {
             items = { { itemId = rewardId, rewardType = "reward", index = 1 } },
             choices = { { itemId = itemId, rewardType = "choice", index = 1 } },
+            isInLog = true,
         }
     end
     ns.Spoilers.isActive = function()
@@ -1266,7 +1383,7 @@ test("quest data events refresh only the affected reward snapshot", function()
         return id == 201
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = itemId, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = itemId, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -1344,7 +1461,7 @@ test("pending reward completion redraws through quest and item events", function
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -1439,7 +1556,7 @@ test("item data completion retries pending rewards and comparison scores", funct
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false
@@ -1506,7 +1623,7 @@ test("synchronous reward completion finds the pending snapshot", function()
         return true
     end
     ns.QuestState.getRewards = function()
-        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } } }
+        return { items = {}, choices = { { itemId = 42, rewardType = "choice", index = 1 } }, isInLog = true }
     end
     ns.Spoilers.isActive = function()
         return false

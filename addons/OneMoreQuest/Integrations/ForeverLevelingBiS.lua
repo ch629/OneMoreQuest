@@ -70,51 +70,21 @@ local function changed(api)
 end
 
 local function getItems(questId)
-    local rewards = ns.QuestState.getRewards(questId)
-    local inLog = ns.QuestState.isInLog(questId)
+    local rewards = ns.QuestState.getRewards(questId, { forScoring = true })
+    local inLog = rewards.isInLog
     local items = {}
     for _, group in ipairs({ rewards.items, rewards.choices }) do
         for _, item in ipairs(group) do
             local link = GetQuestLogItemLink and GetQuestLogItemLink(item.rewardType, item.index, questId)
             local questLink = link
-            if not inLog and not link and item.itemId and C_Item and C_Item.GetItemInfo then
+            if item.name and not inLog and not link and item.itemId and C_Item and C_Item.GetItemInfo then
                 local _, itemLink = C_Item.GetItemInfo(item.itemId)
                 link = itemLink
             end
             items[#items + 1] = { item = item, itemId = item.itemId, link = link, questLink = questLink }
         end
     end
-    for _, pair in ipairs({
-        { "reward", rewards.items, GetNumQuestLogRewards, GetQuestLogRewardInfo },
-        { "choice", rewards.choices, GetNumQuestLogChoices, GetQuestLogChoiceInfo },
-    }) do
-        local count = pair[3] and pair[3](questId) or #pair[2]
-        local present = {}
-        for _, item in ipairs(pair[2]) do
-            present[item.index] = true
-        end
-        for index = 1, count do
-            if not present[index] then
-                local itemId
-                if pair[4] then
-                    local _, _, _, _, _, id = pair[4](index, questId)
-                    itemId = id
-                end
-                local link = GetQuestLogItemLink and GetQuestLogItemLink(pair[1], index, questId)
-                items[#items + 1] = {
-                    item = { rewardType = pair[1], index = index, itemId = itemId },
-                    itemId = itemId,
-                    link = link,
-                    questLink = link,
-                }
-            end
-        end
-    end
-    local loading = rewards.isLoading
-    if not inLog and HaveQuestRewardData and not HaveQuestRewardData(questId) then
-        loading = true
-    end
-    return items, loading
+    return items, rewards.isLoading or rewards.isUnavailable
 end
 
 local function scoreLine(api, items, line, pendingItems, groups)
