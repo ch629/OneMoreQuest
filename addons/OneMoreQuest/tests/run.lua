@@ -302,6 +302,7 @@ local AREAS = {
     "Chronicle",
     "Language",
     "Integrations",
+    "RewardUpgrades",
     "IntegrationKinds",
     "IntegrationRules",
     "Spoilers",

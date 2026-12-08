@@ -21,6 +21,17 @@ local function showRewardTooltip(button, item)
     else
         GameTooltip:AddLine(item.name, 1, 1, 1)
     end
+    if button.upgradeGain then
+        GameTooltip:AddLine(
+            ns.L(button.upgradeLine == 1 and "Main spec score: +%.1f" or "Off-spec score: +%.1f", button.upgradeGain),
+            0.2,
+            1,
+            0.2
+        )
+        if button.isBestUpgrade then
+            GameTooltip:AddLine(ns.L("Best upgrade choice"), 0.2, 1, 0.2)
+        end
+    end
     GameTooltip:Show()
 end
 
@@ -105,6 +116,8 @@ local function acquireRewardIcon(index)
         hover:SetColorTexture(1, 1, 1, 0.18)
         button.count = ns.Widgets.createFontString(button, "OVERLAY", "NumberFontNormalSmall")
         button.count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 2)
+        button.upgrade = ns.Widgets.createFontString(button, "OVERLAY", "GameFontNormal")
+        button.upgrade:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
         button:SetScript("OnEnter", function(self)
             if self.item then
                 showRewardTooltip(self, self.item)
@@ -175,6 +188,14 @@ do
         end
         button.count:SetText(count and count > 1 and count or "")
         button.item, button.tooltipText = item, tooltipText
+        local key = item and item.rewardType and item.index and (item.rewardType .. ":" .. item.index)
+        local upgrade = item and item.questId == strip.questId and strip.upgrades or nil
+        local mark = upgrade and key and upgrade.items[key] or nil
+        local gain = mark and mark.gain or nil
+        button.upgradeGain = gain
+        button.upgradeLine = mark and mark.line or nil
+        button.isBestUpgrade = gain and upgrade.best == key or false
+        button.upgrade:SetText(gain and (button.isBestUpgrade and "*" or "+") or "")
         placeInStrip(button, REWARD_ICON_SIZE)
     end
 
@@ -195,6 +216,8 @@ do
     ---Lays the rewards out in the strip: experience and money as amounts, the items as icons, the choices after them.
     ---@return number height The block's full height
     local function fillStrip(rewards, questId, hasRewards)
+        strip.questId = type(questId) == "number" and questId or nil
+        strip.upgrades = strip.questId and ns.RewardUpgrades.get(strip.questId) or nil
         strip.left = 12
         strip.right = PAGE_CONTENT_WIDTH + (State.frame.pageExtra or 0) + (State.frame.pageStretch or 0) - 12
         strip.x, strip.y = strip.left, State.rewardsBlock.topHeight + 6

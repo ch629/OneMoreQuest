@@ -47,7 +47,10 @@ local FOLD_OPEN, FOLD_SHUT = "Interface\\Buttons\\UI-MinusButton-Up", "Interface
 -- no plate names (a kind added later) comes under Other.
 local PLATES = {
     { title = "Quest texts and narration", kinds = { translation = true, voice = true } },
-    { title = "Quest data and worth", kinds = { questData = true, prices = true, lootRates = true, history = true } },
+    {
+        title = "Quest data and worth",
+        kinds = { questData = true, prices = true, lootRates = true, history = true, rewardUpgrades = true },
+    },
     { title = "Map and window", kinds = { mapView = true, moments = true, waypoints = true } },
     { title = "Nameplates and tracker", kinds = { nameplates = true, tracker = true, trackerButtons = true } },
     { title = "Group", kinds = { partySync = true, announce = true } },

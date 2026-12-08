@@ -473,6 +473,7 @@ local function addLogQuestRow(y, entry, isTracked, isChainShown)
         chainText = isChainShown and List.composeChainText(entry) or nil,
         chainIcon = not entry.chainIndex and ns.LogStyle.UNLOCK_ICON or nil,
         profitText = ns.settings.shouldShowProfit and ns.Profit.format(ns.Profit.get(entry.questId)) or nil,
+        rewardUpgrade = ns.RewardUpgrades.get(entry.questId),
     })
 end
 

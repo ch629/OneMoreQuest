@@ -168,6 +168,75 @@ test("rewards: this quest only drops the chain's prize and the experience; hidde
     ns.QuestState.getRewards = getRewards
 end)
 
+test("reward upgrade marks follow icons and clear on reuse and hidden rewards", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local rewards = {
+        experience = 0,
+        money = 0,
+        items = { { name = "Gear", itemId = 41, questId = 101, rewardType = "reward", index = 1 } },
+        choices = { { name = "Choice", itemId = 42, questId = 101, rewardType = "choice", index = 1 } },
+    }
+    ns.QuestState.getRewards = function()
+        return rewards
+    end
+    ns.RewardUpgrades.get = function()
+        return {
+            items = { ["reward:1"] = { gain = 0.1, line = 1 }, ["choice:1"] = { gain = 0.2, line = 2 } },
+            best = "choice:1",
+        }
+    end
+    draw(101)
+    local block = ns.LogState.rewardsBlock
+    local first, second = block.icons[1], block.icons[2]
+    local firstMark, secondMark
+    first.upgrade.SetText = function(_, text)
+        firstMark = text
+    end
+    second.upgrade.SetText = function(_, text)
+        secondMark = text
+    end
+    draw(101)
+    expectEqual(firstMark, "+", "guaranteed upgrade marked")
+    expectEqual(secondMark, "*", "best choice marked")
+    expectEqual(second.upgradeLine, 2, "choice keeps its spec line")
+    rewards.items, rewards.choices, rewards.money = {}, {}, 100
+    draw(101)
+    expectEqual(block.icons[1], first, "money reuses first icon")
+    expectEqual(firstMark, "", "reused icon clears mark")
+    expectEqual(rawget(first, "upgradeGain"), nil, "reused icon clears tooltip gain")
+    expectEqual(rawget(first, "upgradeLine"), nil, "reused icon clears tooltip line")
+    expectEqual(first.isBestUpgrade, false, "reused icon clears best choice")
+    ns.Spoilers.setChoice("rewards", "hidden")
+    draw(101)
+    expectEqual(block.fullHeight, 0, "hidden rewards have no strip")
+end)
+
+test("reward tooltip shows raw main and off-spec score differences", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    ns.QuestState.getRewards = function()
+        return { experience = 0, money = 0, items = {}, choices = { { name = "Reward", itemId = 42 } } }
+    end
+    draw(101)
+    local button = ns.LogState.rewardsBlock.icons[1]
+    local lines = {}
+    local addLine = rawget(GameTooltip, "AddLine")
+    GameTooltip.AddLine = function(_, text)
+        lines[#lines + 1] = text
+    end
+    button.item = { questId = 101, rewardType = "choice", index = 1, itemId = 42 }
+    button.upgradeGain, button.upgradeLine = 0.5, 1
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Main spec score: +0.5", "main spec uses the raw score")
+    button.upgradeLine = 2
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Off-spec score: +0.5", "off-spec uses the raw score")
+    GameTooltip.AddLine = addLine
+end)
+
 test("rewards to choose from: headed Choose one after the experience, each rimmed in its quality's colour", function()
     local ns, state = createAddon()
     setQuest(state, 101, false)
