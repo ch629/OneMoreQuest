@@ -11,6 +11,7 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 **Changed**
 
 - With Forever Leveling BiS, reward tooltips name the off-spec when available, and pointing at a marked quest explains the upgrade.
+- With Forever Leveling BiS, the upgrade profile and a small arrow now sit beside the quest's name in the lists.
 
 **Fixed**
 

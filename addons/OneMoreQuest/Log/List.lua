@@ -683,6 +683,7 @@ end
 -- warnings, and the row's own button under them all.
 local RING_DASHED = MEDIA .. "RingDashed"
 local RING_DASHED_COLOR = { 0.42, 0.38, 0.28 }
+local UPGRADE_CHEVRON_COORDS = { 1, 0, 1, 0 }
 local NO_WARNINGS = {}
 
 ---The game's own glow round the chosen quest, as its quest log shows it; a gold box where the client lacks it.
@@ -831,29 +832,8 @@ end
 ---The marks at the row's right, from the edge in: the quest's item, its chain step, the party on it, the offer to
 ---share it, its narration.
 ---@return number right Where the title must end
-local function addRowMarks(y, questId, line, left)
+local function addRowMarks(y, questId, line)
     local right = State.list.width - 10
-    local hasUpgradeMark = false
-    if line.rewardUpgrade and line.rewardUpgrade.row then
-        if line.rewardUpgrade.row.icon then
-            hasUpgradeMark = right - 20 >= left and right - 4 <= State.list.width
-            if hasUpgradeMark then
-                right = right - 20
-                State.list:addFramedIcon(right + 2, y + 6, 12, line.rewardUpgrade.row.icon, 3)
-            end
-        else
-            hasUpgradeMark = right - 17 >= left and right - 3 <= State.list.width
-            if hasUpgradeMark then
-                right = right - 17
-                State.list:addText("+", right, y + 4, {
-                    font = "GameFontNormal",
-                    color = COLORS.green,
-                    width = 14,
-                    isSingleLine = true,
-                })
-            end
-        end
-    end
     if line.itemTexture then
         right = right - 16
         State.list:addIcon(right, y + 4, 16, line.itemTexture)
@@ -869,7 +849,7 @@ local function addRowMarks(y, questId, line, left)
     if line.canShareWithParty then
         right = addShareOffer(right, y, questId)
     end
-    return addVoiceButton(right, y, questId), hasUpgradeMark
+    return addVoiceButton(right, y, questId)
 end
 
 ---The line under the title: what the quest is worth, quietly at its right, and what the row says of the quest
@@ -908,6 +888,73 @@ local function addSecondLine(textY, left, line)
     })
 end
 
+---The title, its winning profile, and the group and dungeon marks that follow it.
+local function addRowTitle(y, questId, line, left, right)
+    local group = ns.QuestState.getGroupInfo(questId)
+    local upgrade = line.rewardUpgrade and line.rewardUpgrade.row
+    local title = ns.Widgets.formatQuestTitle(line.level, line.title, group)
+    local suffix
+    if upgrade then
+        if group then
+            title = string.format("[%d+] %s", line.level, line.title)
+            suffix = ns.Widgets.formatGroup(group)
+        end
+        if line.titleMark then
+            suffix = suffix and (suffix .. " " .. line.titleMark) or line.titleMark
+        end
+    elseif line.titleMark then
+        title = title .. " " .. line.titleMark -- (a dungeon's quest: its swirl)
+    end
+    local suffixWidth, suffixText = 0, nil
+    if suffix then
+        local _, measured
+        _, measured, suffixText = State.list:addText(suffix, left, y + 5, {
+            font = "GameFontNormal",
+            isSingleLine = true,
+            color = line.color or ns.Widgets.getDifficultyColor(line.level),
+        })
+        suffixWidth = measured + 4
+    end
+    local upgradeWidth = upgrade and (upgrade.icon and 26 or 17) or 0
+    if upgrade and right - left < upgradeWidth + suffixWidth + 4.01 then
+        upgradeWidth, suffixWidth, upgrade = 0, 0, nil
+        if suffixText then
+            suffixText:Hide()
+            title = ns.Widgets.formatQuestTitle(line.level, line.title, group)
+            if line.titleMark then
+                title = title .. " " .. line.titleMark
+            end
+        end
+    end
+    local titleWidth = math.max(0.01, right - left - 4 - upgradeWidth - suffixWidth)
+    local _, drawnWidth = State.list:addText(title, left, y + 5, {
+        font = "GameFontNormal",
+        width = titleWidth,
+        isSingleLine = true,
+        color = line.color or ns.Widgets.getDifficultyColor(line.level), -- the glow alone marks the chosen quest
+    })
+    if upgrade then
+        local x = left + math.min(drawnWidth, titleWidth) + 4
+        if upgrade.icon then
+            State.list:addIcon(x, y + 6, 12, upgrade.icon)
+            State.list:addIcon(x + 14, y + 8, 8, MEDIA .. "ChevronDown", COLORS.green, nil, UPGRADE_CHEVRON_COORDS)
+        else
+            State.list:addText("+", x, y + 4, {
+                font = "GameFontNormal",
+                color = COLORS.green,
+                width = 14,
+                isSingleLine = true,
+            })
+        end
+        if suffixText then
+            local suffixLeft = x + upgradeWidth
+            suffixText:SetWidth(math.max(0.01, right - suffixLeft))
+            ns.Widgets.place(suffixText, "TOPLEFT", State.list.content, "TOPLEFT", suffixLeft, -(y + 5))
+        end
+    end
+    return upgrade ~= nil
+end
+
 ---One quest in the list.
 ---@param line { handleClick: fun(questId: number)?, indent: number?, title: string, titleMark: string?, level: number, subText: string?, color: number[]?, isReady: boolean?, icon: string?, itemTexture: any, canShareWithParty: boolean?, chainText: string?, chainIcon: string?, partyCount: number?, warnings: string[]?, number: number?, progress: number?, isFocused: boolean?, canFocus: boolean? }
 ---@return number y Below the row
@@ -926,19 +973,8 @@ local function addListQuest(y, questId, line)
         State.list:addRect(width - 5, y, 3, height, COLORS.gold, 2) -- the tracker's active quest: a gold bar down the row's right edge
     end
     local left = addRowLead(y, questId, line)
-    local right, hasUpgradeMark = addRowMarks(y, questId, line, left)
-    local title = ns.Widgets.formatQuestTitle(line.level, line.title, ns.QuestState.getGroupInfo(questId))
-    State.list:addText(
-        line.titleMark and (title .. " " .. line.titleMark) or title, -- (a dungeon's quest: its swirl)
-        left,
-        y + 5,
-        {
-            font = "GameFontNormal",
-            width = right - left - 4,
-            isSingleLine = true,
-            color = line.color or ns.Widgets.getDifficultyColor(line.level), -- the glow alone marks the chosen quest
-        }
-    )
+    local right = addRowMarks(y, questId, line)
+    local hasUpgradeMark = addRowTitle(y, questId, line, left, right)
     addSecondLine(y + 21, left, line)
     local textY = y + 21 + (hasSecondLine and 15 or 0)
     for _, warning in ipairs(warnings) do

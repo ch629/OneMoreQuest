@@ -58,7 +58,7 @@ Made for **WoW: Forever**.
 
 ## Works with
 
-- **Forever Leveling BiS**: gear upgrades marked on active quest rewards and quest lists.
+- **Forever Leveling BiS**: gear upgrades marked on quest rewards and quest lists.
 - **Auctionator**: auction prices in what a quest is worth.
 - **Tnny's Mob Loot**: drop rates, and how lucky your kills have been.
 - **TomTom**: its arrow for waypoints.

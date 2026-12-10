@@ -29,6 +29,24 @@ callbacks recheck through the guarded provider and redraw only on a displayed ch
 When spec lines are not ready, a pending snapshot lets a later callback refresh the display.
 Pooled reward icons clear upgrade decoration on reuse without disturbing borders, clicks or tooltips.
 
+## Optional real-provider simulator smoke
+
+`sim/scenarios/optional/flb-real.lua` runs the installed ForeverLevelingBiS v1.14.0 (API v5), not a fake provider.
+It is outside the top-level scenario directory, so the normal `bun run test` simulator suite does not run it.
+Install the official v1.14.0 package as `ForeverLevelingBiS` alongside `QuestieDB` in AddonSim's configured AddOns
+folder. Configure a separate AddonSim home with that folder as `addonsRoot` (and the usual working game/interface
+setup), then from this repository run:
+
+```sh
+ADDONSIM_HOME=/path/to/isolated-addonsim-home bun addonsim test sim/scenarios/optional/flb-real.lua
+```
+
+`test` starts a fresh game without using the shared daemon. The scenario fails if the API v5 provider is missing.
+It checks real FLB scores and spec icons, OMQ's best-choice label, and recalculation after equipping an item.
+Quest 183's two choices are supplied by the scenario through simulated quest reward APIs, and item information,
+equipment, events and UI are AddonSim's simulated game APIs. This is not a live-client check or proof that the real
+quest has those rewards; exact scores depend on this FLB version and simulator data. Use the game checklist as well.
+
 ## Manual game checklist
 
 With and without ForeverLevelingBiS, inspect active and available quests and final chain prizes with guaranteed and choice gear; check main and off-spec
