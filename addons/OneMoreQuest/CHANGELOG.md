@@ -4,6 +4,14 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 ## 0.21.2
 
+**New**
+
+- With Forever Leveling BiS, active quests and their reward items show the spec or profile icon for gear upgrades; when there is a choice, the best selectable upgrade is marked using your main or strongest off-spec gain. Older versions without icons show + and * instead. Settings, Integrations can turn this off.
+
+**Changed**
+
+- With Forever Leveling BiS, reward tooltips name the off-spec when available, and pointing at a marked quest explains the upgrade.
+
 **Fixed**
 
 - A second row of rewards no longer peeks out under the first before you scroll.
@@ -44,8 +52,6 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 **New**
 
-- With Forever Leveling BiS, active quests and their reward items show the spec or profile icon for gear upgrades; when there is a choice, the best selectable upgrade is marked using your main or strongest off-spec gain. Older versions without icons show + and * instead. Settings, Integrations can turn this off.
-
 - OneMoreQuest speaks Korean (한국어): on a Korean client it starts in Korean, and Settings, About, Language switches between it and English or Czech. Quests, places, people and items keep the names the game gives them; dates read as Korean writes them (2026년 11월 17일 화요일). Korean is offered only on a Korean client, whose fonts have Hangul.
 - A quest's page now shows the quest's objective text, the same paragraph the game's own quest log shows, under "What it asks" above the To do list. Spoiler settings don't hide it. Thanks to BonzTM.
 
@@ -63,7 +69,6 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 **Changed**
 
-- With Forever Leveling BiS, reward tooltips name the off-spec when available.
 - Settings and the Chronicle have a way back at the top of their list: the tab you came from ("My quests 28/40") after a back arrow. Click it to go straight back to your quests.
 - Settings, About no longer lists the addons OneMoreQuest works with: they have their own page, Settings, Integrations, where each can be switched off too.
 
