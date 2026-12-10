@@ -703,14 +703,18 @@ function QuestState.getObjectivesText(questId)
 end
 
 ---@param rewardType string "reward" or "choice", as the game's tooltip names the two kinds
-local function getRewardItems(getCount, getInfo, questId, rewardType)
+local function getRewardItems(getCount, getInfo, questId, rewardType, includeUnknown)
     local items = {}
-    if not getInfo then
+    if not getInfo and not includeUnknown then
         return items
     end
     for index = 1, getCount and getCount(questId) or 0 do
-        local name, texture, count, quality, _, itemId = getInfo(index, questId)
-        if name then
+        local name, texture, count, quality, itemId
+        if getInfo then
+            local _
+            name, texture, count, quality, _, itemId = getInfo(index, questId)
+        end
+        if name or includeUnknown then
             -- The kind, position and quest are what the game's tooltip needs to show the item
             items[#items + 1] = {
                 name = name,
@@ -804,12 +808,16 @@ function QuestState.handleQuestDataLoaded(questId, isLoaded)
     return true
 end
 
----@return { money: number, experience: number, items: table[], choices: table[], isLoading: boolean } rewards
 ---Money in copper. For a quest not in the log the game has to be asked first; until it answers, isLoading
 ---is set and the experience comes from the database.
-function QuestState.getRewards(questId)
+---@param options { forScoring: boolean }? Include unknown slots and skip amounts when scoring.
+---@return { money: number, experience: number, items: table[], choices: table[], isLoading: boolean, isInLog: boolean, isUnavailable: boolean? } rewards
+function QuestState.getRewards(questId, options)
+    local forScoring = options and options.forScoring
+    local inLog = QuestState.isInLog(questId)
+    local unavailable = not inLog and HaveQuestRewardData and not HaveQuestRewardData(questId)
     local isLoading = false
-    if not QuestState.isInLog(questId) and HaveQuestRewardData and not HaveQuestRewardData(questId) then
+    if unavailable then
         -- Asked once per quest: a quest the game will not describe must not be asked about on every redraw
         if not requestedRewardQuestIds[questId] and C_QuestLog.RequestLoadQuestByID then
             requestedRewardQuestIds[questId] = true
@@ -819,18 +827,20 @@ function QuestState.getRewards(questId)
         -- kept meanwhile)
         isLoading = requestedRewardQuestIds[questId] == true
     end
-    local experience = GetQuestLogRewardXP and GetQuestLogRewardXP(questId) or 0
-    if experience == 0 then
+    local experience = not forScoring and GetQuestLogRewardXP and GetQuestLogRewardXP(questId) or 0
+    if not forScoring and experience == 0 then
         -- The game gave no amount (the quest is not in the log): the database's, lowered as the game would
         -- for a quest the character has outlevelled
         experience = ns.Database.getQuestExperience(questId, UnitLevel and UnitLevel("player") or nil) or 0
     end
     return {
-        money = GetQuestLogRewardMoney and GetQuestLogRewardMoney(questId) or 0,
+        money = not forScoring and GetQuestLogRewardMoney and GetQuestLogRewardMoney(questId) or 0,
         experience = experience,
-        items = getRewardItems(GetNumQuestLogRewards, GetQuestLogRewardInfo, questId, "reward"),
-        choices = getRewardItems(GetNumQuestLogChoices, GetQuestLogChoiceInfo, questId, "choice"),
+        items = getRewardItems(GetNumQuestLogRewards, GetQuestLogRewardInfo, questId, "reward", forScoring),
+        choices = getRewardItems(GetNumQuestLogChoices, GetQuestLogChoiceInfo, questId, "choice", forScoring),
         isLoading = isLoading,
+        isInLog = inLog,
+        isUnavailable = unavailable,
     }
 end
 
