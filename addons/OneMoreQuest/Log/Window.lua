@@ -363,6 +363,7 @@ local function drawQuestsView(isNarrow, isSpread)
         listScrollByTab[State.shownTab] = State.list:getScroll() -- each tab keeps its own place in its list
         detailScrollByTab[State.shownTab] = State.detail:getScroll() -- and in its page
     end
+    Actions.hideUpgradeQuestTooltip()
     State.list:clear()
     State.detail:clear()
     local selected, tabCount = drawSelectedTab()
@@ -379,6 +380,7 @@ local function drawQuestsView(isNarrow, isSpread)
     elseif isNarrow then
         Window.putPageAway()
     end
+    Actions.restoreUpgradeQuestTooltip(State.list)
 end
 
 drawWindow = function()

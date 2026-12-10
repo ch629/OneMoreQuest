@@ -13,7 +13,7 @@ local BIND_ON_PICKUP = 1
 -- lacks (the database holds items from other versions of the game).
 local askedItems = {}
 
----Asks the game for an item's details, once; its answer (GET_ITEM_INFO_RECEIVED) redraws what shows it.
+---Asks the game for an item's details, once; its answer redraws what shows it.
 function Prices.requestItem(itemId)
     if not itemId or askedItems[itemId] or not (C_Item and C_Item.RequestLoadItemDataByID) then
         return
@@ -116,5 +116,5 @@ end
 ns.registerModule({
     name = "Prices",
     -- Redrawn for the items this addon asked about, not for every item any addon or the game loads
-    changes = { GET_ITEM_INFO_RECEIVED = Prices.handleItemLoaded },
+    changes = { GET_ITEM_INFO_RECEIVED = Prices.handleItemLoaded, ITEM_DATA_LOAD_RESULT = Prices.handleItemLoaded },
 })

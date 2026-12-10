@@ -237,18 +237,79 @@ Log.focusQuest = focusQuest
 
 local hoveredQuestIds = {} -- [tab] = the quest under the mouse in that tab's list
 
+local function setHoveredQuest(questId)
+    if hoveredQuestIds[State.selectedTab] ~= questId then
+        hoveredQuestIds[State.selectedTab] = questId
+        ns.MapPins.queueHoverRefresh()
+    end
+end
+
 ---Hovering a quest in the list highlights it on the map until the mouse moves on, as the game's quest log does.
 local function handleQuestEnter(_, questId)
-    hoveredQuestIds[State.selectedTab] = questId
-    ns.MapPins.queueHoverRefresh() -- once the mouse rests on it, not for every row it crosses
+    setHoveredQuest(questId)
+end
+
+local function handleUpgradeQuestEnter(button, questId)
+    handleQuestEnter(button, questId)
+    if not GameTooltip:IsShown() and (not ns.Spoilers.isActive() or ns.Spoilers.get("rewards", questId) == "shown") then
+        local upgrade = ns.RewardUpgrades.get(questId)
+        if upgrade and upgrade.row then
+            GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(ns.L("Quest reward upgrade"), 0.2, 1, 0.2)
+            GameTooltip:Show()
+        end
+    end
+end
+
+local function hideUpgradeQuestTooltip(button)
+    local owner = GameTooltip:GetOwner()
+    if not owner or (button and owner ~= button) or owner.handleEnter ~= handleUpgradeQuestEnter then
+        return
+    end
+    local ok, found = pcall(function()
+        for index = 1, GameTooltip:NumLines() do
+            local line = _G["GameTooltipTextLeft" .. index]
+            if not line then
+                return true
+            end
+            local text = line:GetText()
+            if text == nil or text == ns.L("Quest reward upgrade") then
+                return true
+            end
+        end
+        return false
+    end)
+    if not ok or found then
+        GameTooltip:Hide()
+    end
+end
+
+local function restoreUpgradeQuestTooltip(canvas)
+    local buttons = canvas.pools.buttons
+    local foci = GetMouseFoci and GetMouseFoci()
+    local focus = foci and foci[1]
+    local questId
+    for index = 1, buttons.usedCount do
+        local button = buttons[index]
+        if
+            button == focus
+            and (button.handleEnter == handleQuestEnter or button.handleEnter == handleUpgradeQuestEnter)
+            and button:IsVisible()
+            and button:IsMouseOver()
+        then
+            questId = button.data
+            if button.handleEnter == handleUpgradeQuestEnter and not GameTooltip:IsShown() then
+                handleUpgradeQuestEnter(button, questId)
+            end
+            break
+        end
+    end
+    setHoveredQuest(questId)
 end
 
 local function handleQuestLeave()
     -- (whichever quest: a pooled row redrawn under a resting pointer holds another quest by the time it is left)
-    if hoveredQuestIds[State.selectedTab] ~= nil then
-        hoveredQuestIds[State.selectedTab] = nil
-        ns.MapPins.queueHoverRefresh()
-    end
+    setHoveredQuest(nil)
 end
 
 local function toggleTracked(questId)
@@ -508,6 +569,9 @@ State.detailScrollByTab = detailScrollByTab
 State.filterDropdown = filterDropdown
 Actions.focusQuest = focusQuest
 Actions.handleQuestEnter = handleQuestEnter
+Actions.handleUpgradeQuestEnter = handleUpgradeQuestEnter
+Actions.hideUpgradeQuestTooltip = hideUpgradeQuestTooltip
+Actions.restoreUpgradeQuestTooltip = restoreUpgradeQuestTooltip
 Actions.handleQuestLeave = handleQuestLeave
 State.hoveredQuestIds = hoveredQuestIds
 Actions.isMatch = isMatch

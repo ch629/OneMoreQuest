@@ -194,12 +194,14 @@ local REFRESH_EVENTS = {
     "GROUP_ROSTER_UPDATE",
     "BAG_UPDATE_DELAYED",
     "GET_ITEM_INFO_RECEIVED", -- an item's details arrived, so a price that was waiting can be worked out
+    "ITEM_DATA_LOAD_RESULT", -- the answer to a request for item details
     "QUEST_DATA_LOAD_RESULT", -- the game answered a request for a quest's details, such as its rewards
 }
 
 -- Data the game sends in bursts (hundreds of items' details after login or a loot): drawn once they settle, and not
 -- at all when a redraw for something else came after the last of them
-local SLOW_REFRESH_EVENTS = { GET_ITEM_INFO_RECEIVED = true, QUEST_DATA_LOAD_RESULT = true }
+local SLOW_REFRESH_EVENTS =
+    { GET_ITEM_INFO_RECEIVED = true, ITEM_DATA_LOAD_RESULT = true, QUEST_DATA_LOAD_RESULT = true }
 -- The quest log saying it changed, which most often is a kill or a loot counted: a redraw asked for by nothing
 -- else is a quiet one (Module.refresh), and what follows only which quests there are and where they stand, the
 -- maps' marks, may stay as drawn. (A change of the bags redraws only for an item that matters: never quiet.) The

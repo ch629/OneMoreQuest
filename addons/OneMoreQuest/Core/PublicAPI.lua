@@ -34,7 +34,7 @@ local lastWatchKey -- the tracked quests as last told (TRACKED_CHANGED)
 
 -- Registering ---------------------------------------------------------------------------------------------------------
 
----@return table? copy An outside provider copied by its kind's rules: each function wrapped so its answers are
+---@return table? copy A provider copied by its kind's selected rules: each function wrapped so its answers are
 ---cleaned, each value cleaned
 ---@return string? problem What it lacks that the kind requires
 local function copyProvider(kindName, kind, given)
@@ -56,22 +56,25 @@ local function copyProvider(kindName, kind, given)
     return copy
 end
 
----@return table? providers Every provider of an outside descriptor copied, or nil
+---Kinds with outside rules use them even for built-ins, so they follow the public contract too.
+---Only built-ins may fall back to validation by inside rules when outside rules are absent.
+---@param isOwn boolean? Whether the descriptor is from a built-in integration
+---@return table? providers Every accepted provider copied, or nil
 ---@return string? problem Why it cannot be taken; with providers, the kinds this OneMoreQuest does not take, left out
 ---(an addon written for a newer one keeps what this one can use)
-local function copyProviders(given)
+local function copyProviders(given, isOwn)
     if type(given) ~= "table" then
         return nil, "it gives no providers"
     end
     local providers, skipped = {}, {}
     for kindName, provider in pairs(given) do
         local kind = type(kindName) == "string" and ns.Integrations.getKind(kindName)
-        if not (kind and kind.outside) then
+        if not (kind and (kind.outside or (isOwn and kind.inside))) then
             skipped[#skipped + 1] = ns.Integrations.cleanText(tostring(kindName), 32) or "?"
         elseif type(provider) ~= "table" then
             return nil, string.format("its %s is not a table", kindName)
         else
-            local copy, problem = copyProvider(kindName, kind, provider)
+            local copy, problem = copyProvider(kindName, { outside = kind.outside or kind.inside }, provider)
             if not copy then
                 return nil, problem
             end
@@ -111,7 +114,7 @@ local function copyDescriptor(given, isOwn)
     if (by == ns.ADDON_FOLDER) ~= (isOwn == true) then
         return nil, id .. ": by names the addon registering it, and that is not OneMoreQuest"
     end
-    local providers, problem = copyProviders(given.providers)
+    local providers, problem = copyProviders(given.providers, isOwn)
     if not providers then
         return nil, id .. ": " .. problem
     end

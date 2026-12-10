@@ -4,6 +4,14 @@ local _, ns = ...
 -- Player slang, as Czech players talk: questy, dropy, loot, killy, lvl. Names from the game stay in English.
 -- A count's phrase is a list of its three forms: { one, two to four, five and more }.
 ns.Locale.add("cs", {
+    ["Reward upgrades"] = "Vylepšení z odměn",
+    ["Quest reward upgrade"] = "Vylepšení z odměny za quest",
+    ["Marks quest reward upgrades using Forever Leveling BiS."] = "Označuje vylepšení z odměn podle Forever Leveling BiS.",
+    ["Main spec score: +%.1f"] = "Skóre pro hlavní spec: +%.1f",
+    ["Off-spec score: +%.1f"] = "Skóre pro vedlejší spec: +%.1f",
+    ["Off-spec %s score: +%.1f"] = "Skóre pro vedlejší spec %s: +%.1f",
+    ["Best upgrade choice"] = "Nejlepší volitelná odměna",
+    ["Best"] = "Nejlepší",
     -- Settings: what this addon replaces (drawn on the settings pages and in the game's settings window)
     ["Use OneMoreQuest's quest log"] = "Používat quest log z OneMoreQuest",
     ["Quest log"] = "Quest log",

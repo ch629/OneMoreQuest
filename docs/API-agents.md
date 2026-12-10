@@ -175,6 +175,9 @@ asked. Answers are type-checked; anything else counts as no answer. Booleans: an
 | `moments`        | notify                                        |                                                                                                                                                                                                           | `placesMap() -> boolean`, `onDockChanged(isDocked)`, `onLoginSettled()`                                                                                                                |
 
 Other kinds (`questData`, `mapView`, `partySync`) are not open to other addons.
+Built-in integrations may use private provider kinds; `GetKinds()` does not list them, and external addons cannot
+register them.
+For kinds with public rules, built-ins use those rules too.
 
 ### Limits and shapes
 

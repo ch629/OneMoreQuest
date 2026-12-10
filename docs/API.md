@@ -498,6 +498,9 @@ integration registered after that does not hear it.
 The other kinds OneMoreQuest has (quest data, the joined-up map, party progress) are not open to other addons in
 version 1: their contracts are OneMoreQuest's own tables (the quest database's fields, a map's own reckoning, its
 party messages).
+Some built-in integrations also use private provider kinds. These are not listed by `OMQ.GetKinds()` and cannot be
+registered by external addons.
+For kinds with public rules, built-ins use those rules too.
 
 ## Reading
 

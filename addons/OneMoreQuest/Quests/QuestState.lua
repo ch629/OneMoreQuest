@@ -705,6 +705,9 @@ end
 ---@param rewardType string "reward" or "choice", as the game's tooltip names the two kinds
 local function getRewardItems(getCount, getInfo, questId, rewardType)
     local items = {}
+    if not getInfo then
+        return items
+    end
     for index = 1, getCount and getCount(questId) or 0 do
         local name, texture, count, quality, _, itemId = getInfo(index, questId)
         if name then

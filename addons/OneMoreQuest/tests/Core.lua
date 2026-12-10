@@ -73,8 +73,9 @@ test("every module registers the moments it takes part in, in the TOC's order", 
             "GameOffers(create,prune)",
             "DataCheck(QUEST_ACCEPTED,QUEST_COMPLETE,QUEST_TURNED_IN,create)",
             "Availability(MINIMAP_UPDATE_TRACKING,PLAYER_ENTERING_WORLD,SKILL_LINES_CHANGED,SPELLS_CHANGED,UPDATE_FACTION,ZONE_CHANGED_NEW_AREA,invalidate)",
-            "Prices(changes:GET_ITEM_INFO_RECEIVED)",
+            "Prices(changes:GET_ITEM_INFO_RECEIVED,changes:ITEM_DATA_LOAD_RESULT)",
             "Profit(invalidate)",
+            "RewardUpgrades(GET_ITEM_INFO_RECEIVED,ITEM_DATA_LOAD_RESULT,QUEST_ACCEPTED,QUEST_DATA_LOAD_RESULT,QUEST_LOG_UPDATE,QUEST_REMOVED,QUEST_TURNED_IN,changes:GET_ITEM_INFO_RECEIVED,changes:QUEST_DATA_LOAD_RESULT,changes:QUEST_LOG_UPDATE)",
             "KillCounter(create,prune)",
             "UnitTooltip(create,invalidate)",
             "Chronicle(create,prune)",
@@ -171,6 +172,18 @@ test("a frequent event that changed nothing drawn does not redraw", function()
     expectEqual(redrawsAfter("GET_ITEM_INFO_RECEIVED", 2591, false), 0, "the game has no such item: no redraw")
     ns.Prices.requestItem(2591)
     expectEqual(asked, 2, "and it is not asked for again")
+    expectEqual(redrawsAfter("ITEM_DATA_LOAD_RESULT", 9999, true), 0, "another addon's item data: no redraw")
+    ns.Prices.requestItem(2592)
+    expectEqual(redrawsAfter("ITEM_DATA_LOAD_RESULT", 2592, true), 1, "requested item data redraws")
+    expectEqual(redrawsAfter("GET_ITEM_INFO_RECEIVED", 2592, true), 0, "legacy duplicate does not redraw")
+    ns.Prices.requestItem(2592)
+    expectEqual(asked, 4, "successful item data clears the request")
+    expectEqual(redrawsAfter("ITEM_DATA_LOAD_RESULT", 2592, true), 1, "new request can complete")
+    ns.Prices.requestItem(2593)
+    expectEqual(redrawsAfter("ITEM_DATA_LOAD_RESULT", 2593, false), 0, "failed item data does not redraw")
+    ns.Prices.requestItem(2593)
+    expectEqual(asked, 5, "failed item data is not requested again")
+    expectEqual(ns.Prices.isItemMissing(2593), true, "failed item data marks it missing")
     C_Item = savedItem2
     expectEqual(redrawsAfter("QUEST_DATA_LOAD_RESULT", 777, true), 0, "another addon's quest details: no redraw")
 end)

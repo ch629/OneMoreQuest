@@ -168,6 +168,451 @@ test("rewards: this quest only drops the chain's prize and the experience; hidde
     ns.QuestState.getRewards = getRewards
 end)
 
+test("reward upgrade marks follow icons and clear on reuse and hidden rewards", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local rewards = {
+        experience = 0,
+        money = 0,
+        items = { { name = "Gear", itemId = 41, questId = 101, rewardType = "reward", index = 1 } },
+        choices = { { name = "Choice", itemId = 42, questId = 101, rewardType = "choice", index = 1 } },
+    }
+    ns.QuestState.getRewards = function()
+        return rewards
+    end
+    ns.RewardUpgrades.get = function()
+        return {
+            items = {
+                ["reward:1"] = { gain = 0.1, line = 1, icon = 123 },
+                ["choice:1"] = { gain = 0.2, line = 2, icon = "off-spec" },
+            },
+            row = { gain = 0.1, line = 1, icon = 123 },
+            best = "choice:1",
+        }
+    end
+    draw(101)
+    local block = ns.LogState.rewardsBlock
+    local first, second = block.icons[1], block.icons[2]
+    second.bestUpgrade.GetStringWidth = function()
+        return 80
+    end
+    local firstTexture, secondTexture, firstFallback, secondFallback, bestText
+    local firstIconShown, firstEdgeShown, secondIconShown, secondEdgeShown
+    first.upgrade.SetShown = function(_, shown)
+        firstIconShown = shown
+    end
+    first.upgradeEdge.SetShown = function(_, shown)
+        firstEdgeShown = shown
+    end
+    second.upgrade.SetShown = function(_, shown)
+        secondIconShown = shown
+    end
+    second.upgradeEdge.SetShown = function(_, shown)
+        secondEdgeShown = shown
+    end
+    first.upgrade.SetTexture = function(_, texture)
+        firstTexture = texture
+    end
+    second.upgrade.SetTexture = function(_, texture)
+        secondTexture = texture
+    end
+    first.upgradeFallback.SetText = function(_, text)
+        firstFallback = text
+    end
+    second.upgradeFallback.SetText = function(_, text)
+        secondFallback = text
+    end
+    second.bestUpgrade.SetText = function(_, text)
+        bestText = text
+    end
+    draw(101)
+    expectEqual(firstTexture, 123, "guaranteed upgrade shows its main icon")
+    expectEqual(secondTexture, "off-spec", "choice shows its own spec icon")
+    expectEqual(firstFallback, "", "icon replaces guaranteed fallback")
+    expectEqual(secondFallback, "", "icon replaces best fallback")
+    expectEqual(bestText, "Best", "best choice visibly labelled")
+    local point, relative, relativePoint = second.bestUpgrade:GetPoint(1)
+    expectEqual(point, "TOPLEFT", "best label starts below the reward")
+    expectEqual(relative, second, "best label anchored to button")
+    expectEqual(relativePoint, "BOTTOMLEFT", "best label does not overlap preceding row")
+    local _, _, _, firstX, firstY = first:GetPoint(1)
+    local _, _, _, secondX, secondY = second:GetPoint(1)
+    expectEqual(secondX > firstX, true, "choice follows guaranteed reward")
+    local thirdReward = { name = "Third", itemId = 43, questId = 101, rewardType = "choice", index = 2 }
+    rewards.choices[2] = thirdReward
+    draw(101)
+    local _, _, _, thirdX, thirdY = block.icons[3]:GetPoint(1)
+    expectEqual(
+        (thirdY == secondY and thirdX >= secondX + 80) or thirdY <= secondY - 50,
+        true,
+        "long best label reserves space beside or above the next reward"
+    )
+    expectEqual(firstY >= secondY, true, "wrapped choice does not overlap preceding row")
+    rewards.choices[2] = nil
+    expectEqual(
+        firstIconShown and firstEdgeShown and secondIconShown and secondEdgeShown,
+        true,
+        "icons and edges shown"
+    )
+    expectEqual(second.upgradeLine, 2, "choice keeps its spec line")
+    ns.RewardUpgrades.get = function()
+        return {
+            items = { ["reward:1"] = { gain = 0.1, line = 1 }, ["choice:1"] = { gain = 0.2, line = 2 } },
+            row = { gain = 0.1, line = 1 },
+            best = "choice:1",
+        }
+    end
+    draw(101)
+    expectEqual(firstFallback, "+", "missing icon uses old upgrade mark")
+    expectEqual(secondFallback, "*", "missing icon uses old best mark")
+    expectEqual(bestText, "", "fallback clears icon best label")
+    expectEqual(
+        firstIconShown or firstEdgeShown or secondIconShown or secondEdgeShown,
+        false,
+        "fallback hides icons and edges"
+    )
+    ns.RewardUpgrades.get = function()
+        return { items = { ["reward:1"] = { gain = 0.1, line = 1, icon = 123 } } }
+    end
+    draw(101)
+    expectEqual(firstIconShown and firstEdgeShown, true, "icon and edge shown again before money reuse")
+    rewards.items, rewards.choices, rewards.money = {}, {}, 100
+    draw(101)
+    expectEqual(block.icons[1], first, "money reuses first icon")
+    expectEqual(firstFallback, "", "reused icon clears mark")
+    expectEqual(firstIconShown or firstEdgeShown, false, "money reuse hides icon and edge")
+    expectEqual(rawget(first, "upgradeGain"), nil, "reused icon clears tooltip gain")
+    expectEqual(rawget(first, "upgradeLine"), nil, "reused icon clears tooltip line")
+    expectEqual(first.isBestUpgrade, false, "reused icon clears best choice")
+    ns.Spoilers.setChoice("rewards", "hidden")
+    draw(101)
+    expectEqual(block.fullHeight, 0, "hidden rewards have no strip")
+end)
+
+test("pooled best label is measured after clearing its previous width", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local reward = { name = "Choice", itemId = 42, questId = 101, rewardType = "choice", index = 1 }
+    ns.QuestState.getRewards = function()
+        return { experience = 0, money = 0, items = {}, choices = { reward } }
+    end
+    local best = false
+    ns.RewardUpgrades.get = function()
+        return { items = { ["choice:1"] = { gain = 0.2, line = 2, icon = 123 } }, best = best and "choice:1" or nil }
+    end
+    local translate = ns.L
+    ns.L = function(key, ...)
+        return key == "Best" and "Nejlepší" or translate(key, ...)
+    end
+    draw(101)
+    local button = ns.LogState.rewardsBlock.icons[1]
+    local text, width = "", 0
+    button.bestUpgrade.SetText = function(_, value)
+        text = value
+    end
+    button.bestUpgrade.SetWidth = function(_, value)
+        width = value
+    end
+    button.bestUpgrade.GetStringWidth = function()
+        local natural = text == "Nejlepší" and 80 or 0
+        return width == 0 and natural or math.min(width, natural)
+    end
+    draw(101)
+    expectEqual(width, 30, "non-best button constrains its pooled label")
+    best = true
+    draw(101)
+    expectEqual(text, "Nejlepší", "reused button displays localized best label")
+    expectEqual(width, 80, "full best label width allocated after reuse")
+end)
+
+test("quest row draws its winning spec icon or the legacy fallback", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    openWindow(ns)
+    local canvas = ns.Log.getListCanvas()
+    local framed, fallback = nil, false
+    local addFramedIcon, addText = canvas.addFramedIcon, canvas.addText
+    canvas.addFramedIcon = function(self, x, y, size, texture, ...)
+        framed = texture
+        return addFramedIcon(self, x, y, size, texture, ...)
+    end
+    canvas.addText = function(self, text, ...)
+        fallback = fallback or text == "+"
+        return addText(self, text, ...)
+    end
+    local line = { title = "Quest", level = 10, rewardUpgrade = { row = { icon = "winning-spec" } } }
+    ns.LogList.addListQuest(0, 101, line)
+    expectEqual(framed, "winning-spec", "row displays the winning profile")
+    expectEqual(fallback, false, "icon replaces legacy plus")
+    line.rewardUpgrade.row.icon = nil
+    ns.LogList.addListQuest(0, 101, line)
+    expectEqual(fallback, true, "missing profile icon keeps legacy plus")
+end)
+
+test("quest row upgrade tooltip follows visible marks and safe ownership through redraws", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    local upgrade = { row = { icon = "winning-spec" } }
+    ns.RewardUpgrades.get = function(id)
+        if id == 101 then
+            return upgrade
+        end
+    end
+    local canvas = ns.Log.getListCanvas()
+    draw(101)
+    local function questRow(id)
+        for index = 1, canvas.pools.buttons.usedCount do
+            local button = canvas.pools.buttons[index]
+            if button.isQuestRow and button.data == id then
+                return button
+            end
+        end
+    end
+    canvas:clear()
+    canvas.width = 300
+    ns.LogList.addListQuest(0, 101, { title = "Quest", level = 1, rewardUpgrade = upgrade })
+    local button = questRow(101)
+    expectEqual(button ~= nil, true, "quest row is drawn")
+    expectEqual(button.handleEnter == ns.LogActions.handleUpgradeQuestEnter, true, "upgrade handler is installed")
+
+    local lines, owner, focus = {}, nil, button
+    local oldFoci = GetMouseFoci
+    GetMouseFoci = function()
+        return { focus }
+    end
+    local addLine, setOwner, getOwner, hide =
+        rawget(GameTooltip, "AddLine"),
+        rawget(GameTooltip, "SetOwner"),
+        rawget(GameTooltip, "GetOwner"),
+        rawget(GameTooltip, "Hide")
+    local isShown, numLines, oldText, oldText2 =
+        rawget(GameTooltip, "IsShown"), rawget(GameTooltip, "NumLines"), GameTooltipTextLeft1, GameTooltipTextLeft2
+    GameTooltipTextLeft1 = {
+        GetText = function()
+            return lines[1]
+        end,
+    }
+    GameTooltip.AddLine = function(_, text)
+        lines[#lines + 1] = text
+    end
+    GameTooltip.SetOwner = function(_, value)
+        owner, lines = value, {}
+    end
+    GameTooltip.GetOwner = function()
+        return owner
+    end
+    GameTooltip.Hide = function()
+        owner = nil
+    end
+    GameTooltip.IsShown = function()
+        return owner ~= nil
+    end
+    GameTooltip.NumLines = function()
+        return #lines
+    end
+    GameTooltipTextLeft2 = {
+        GetText = function()
+            return lines[2]
+        end,
+    }
+    local refreshes = 0
+    ns.MapPins.queueHoverRefresh = function()
+        refreshes = refreshes + 1
+    end
+    button.IsVisible = function()
+        return true
+    end
+    button.IsMouseOver = function()
+        return true
+    end
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Quest reward upgrade", "upgrade mark explained")
+    expectEqual(owner, button, "tooltip belongs to the row")
+    local queued = refreshes
+    ns.LogActions.hideUpgradeQuestTooltip()
+    canvas:clear()
+    ns.LogList.addListQuest(0, 101, { title = "Quest", level = 1, rewardUpgrade = upgrade })
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, button, "redraw restores the hovered row's tooltip")
+    expectEqual(refreshes, queued, "redraw does not queue an unchanged map hover")
+
+    lines = { "Another addon's tooltip" }
+    ns.LogActions.hideUpgradeQuestTooltip()
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, button, "another tooltip anchored to the row is not hidden")
+    expectEqual(lines[1], "Another addon's tooltip", "another tooltip is not replaced")
+    lines = { "Quest reward upgrade", "Another addon's line" }
+    ns.LogActions.hideUpgradeQuestTooltip()
+    expectEqual(owner, nil, "an augmented upgrade tooltip is hidden")
+    owner, lines = button, { "Another addon's line", "Quest reward upgrade" }
+    ns.LogActions.hideUpgradeQuestTooltip()
+    expectEqual(owner, nil, "a prepended line does not hide the stale upgrade tooltip")
+    owner, lines = button, { "Quest reward upgrade" }
+    owner, GameTooltipTextLeft1 = button, nil
+    ns.LogActions.hideUpgradeQuestTooltip()
+    expectEqual(owner, nil, "missing tooltip text is hidden rather than leaked")
+    owner = button
+    GameTooltipTextLeft1 = {
+        GetText = function()
+            error("tooltip text is inaccessible")
+        end,
+    }
+    ns.LogActions.hideUpgradeQuestTooltip()
+    expectEqual(owner, nil, "inaccessible tooltip text is hidden rather than leaked")
+    GameTooltipTextLeft1 = {
+        GetText = function()
+            return lines[1]
+        end,
+    }
+    button.IsMouseOver = function()
+        return false
+    end
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, nil, "moving away prevents restoration")
+    expectEqual(ns.LogState.hoveredQuestIds[ns.LogState.selectedTab], nil, "moving away clears the map hover")
+    button.IsMouseOver = function()
+        return true
+    end
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, button, "mouse focus restores the tooltip")
+
+    local control = {}
+    focus, owner = control, control
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, control, "another control's tooltip is not replaced")
+    expectEqual(ns.LogState.hoveredQuestIds[ns.LogState.selectedTab], nil, "another control clears the map hover")
+    focus = button
+    ns.LogActions.restoreUpgradeQuestTooltip(canvas)
+    expectEqual(owner, control, "another visible tooltip is not replaced over a marked row")
+    button:GetScript("OnEnter")(button)
+    expectEqual(owner, control, "entering a marked row does not replace another tooltip")
+    button:GetScript("OnLeave")(button)
+    expectEqual(owner, control, "leaving a marked row preserves another control's tooltip")
+    expectEqual(ns.LogState.hoveredQuestIds[ns.LogState.selectedTab], nil, "leaving clears the map hover")
+    owner, lines = button, { "Another addon's tooltip" }
+    button:GetScript("OnLeave")(button)
+    expectEqual(owner, button, "leaving preserves a foreign tooltip anchored to the row")
+    owner, lines = button, { "Quest reward upgrade" }
+    button:GetScript("OnLeave")(button)
+    expectEqual(owner, nil, "leaving hides the row's own upgrade tooltip")
+    local otherRow = { handleEnter = ns.LogActions.handleUpgradeQuestEnter }
+    owner, lines = otherRow, { "Quest reward upgrade" }
+    button:GetScript("OnLeave")(button)
+    expectEqual(owner, otherRow, "leaving does not hide another row's upgrade tooltip")
+
+    owner, lines, upgrade = nil, {}, nil
+    button:GetScript("OnEnter")(button)
+    expectEqual(#lines, 0, "a score disappearing before redraw has no tooltip")
+    upgrade = { row = {} }
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Quest reward upgrade", "fallback mark has a tooltip")
+    ns.Spoilers.setChoice("rewards", "hidden")
+    lines = {}
+    button:GetScript("OnEnter")(button)
+    expectEqual(#lines, 0, "hidden rewards are not revealed before redraw")
+    ns.LogActions.hideUpgradeQuestTooltip()
+    expectEqual(owner, nil, "hiding rewards clears the tooltip on redraw")
+    ns.Spoilers.setChoice("rewards", "shown")
+
+    local width = canvas.width
+    local function checkRow(line, rowWidth, marked, label)
+        canvas:clear()
+        canvas.width = rowWidth
+        ns.LogList.addListQuest(0, 101, line)
+        local row = questRow(101)
+        expectEqual(row.handleEnter == ns.LogActions.handleUpgradeQuestEnter, marked, label)
+    end
+    checkRow({ title = "Quest", level = 1 }, width, false, "unmarked row has no upgrade handler")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = {} }, width, false, "pending upgrade has no handler")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, width, true, "fallback has a handler")
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 35, false, "clipped fallback has no handler")
+    upgrade.row.icon = "winning-spec"
+    checkRow({ title = "Quest", level = 1, rewardUpgrade = upgrade }, 35, false, "clipped icon has no handler")
+    local reused = questRow(101)
+    canvas:clear()
+    local left = false
+    local controlButton = canvas:addButton(0, 0, 20, 20, nil, nil, nil, nil, function()
+        left = true
+    end)
+    expectEqual(controlButton, reused, "quest row button is reused by another control")
+    owner = control
+    controlButton:GetScript("OnLeave")(controlButton)
+    expectEqual(owner, nil, "reused control retains the normal tooltip behavior")
+    expectEqual(left, true, "reused control invokes its leave handler")
+    canvas.width = width
+    GameTooltip.AddLine, GameTooltip.SetOwner, GameTooltip.GetOwner, GameTooltip.Hide =
+        addLine, setOwner, getOwner, hide
+    GameTooltip.IsShown, GameTooltip.NumLines = isShown, numLines
+    GameTooltipTextLeft1, GameTooltipTextLeft2 = oldText, oldText2
+    GetMouseFoci = oldFoci
+end)
+
+test("crowded quest rows keep the upgrade mark clear of their other controls", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    openWindow(ns)
+    local canvas = ns.Log.getListCanvas()
+    canvas:clear()
+    canvas.width = 300
+    local framed, controls = nil, {}
+    local addFramedIcon, addButton = canvas.addFramedIcon, canvas.addButton
+    canvas.addFramedIcon = function(self, x, y, size, texture, ...)
+        framed = { left = x - 2, right = x + size + 2, texture = texture }
+        return addFramedIcon(self, x, y, size, texture, ...)
+    end
+    canvas.addButton = function(self, x, y, width, height, ...)
+        controls[#controls + 1] = { left = x, right = x + width }
+        return addButton(self, x, y, width, height, ...)
+    end
+    ns.QuestText.getVoiceState = function()
+        return "queued", 1
+    end
+    ns.LogList.addListQuest(0, 101, {
+        title = "A crowded quest",
+        level = 1,
+        isTracked = true,
+        itemTexture = "item",
+        chainText = "2/5",
+        partyCount = 2,
+        canShareWithParty = true,
+        rewardUpgrade = { row = { icon = "winning-spec" } },
+    })
+    expectEqual(framed.texture, "winning-spec", "crowded row draws its upgrade icon")
+    expectEqual(#controls, 4, "tracking, sharing, voice, and row buttons are drawn")
+    for index = 1, #controls - 1 do
+        expectEqual(controls[index].right <= framed.left, true, "control does not cover the upgrade icon")
+    end
+    local row = canvas.pools.buttons[canvas.pools.buttons.usedCount]
+    expectEqual(row.handleEnter == ns.LogActions.handleUpgradeQuestEnter, true, "crowded row has the upgrade handler")
+end)
+
+test("reward tooltip shows raw main and off-spec score differences", function()
+    local ns, state = createAddon()
+    setQuest(state, 101, false)
+    local draw = openWindow(ns)
+    ns.QuestState.getRewards = function()
+        return { experience = 0, money = 0, items = {}, choices = { { name = "Reward", itemId = 42 } } }
+    end
+    draw(101)
+    local button = ns.LogState.rewardsBlock.icons[1]
+    local lines = {}
+    local addLine = rawget(GameTooltip, "AddLine")
+    GameTooltip.AddLine = function(_, text)
+        lines[#lines + 1] = text
+    end
+    button.item = { questId = 101, rewardType = "choice", index = 1, itemId = 42 }
+    button.upgradeGain, button.upgradeLine = 0.5, 1
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Main spec score: +0.5", "main spec uses the raw score")
+    button.upgradeLine = 2
+    button:GetScript("OnEnter")(button)
+    expectEqual(lines[#lines], "Off-spec score: +0.5", "off-spec uses the raw score")
+    GameTooltip.AddLine = addLine
+end)
+
 test("rewards to choose from: headed Choose one after the experience, each rimmed in its quality's colour", function()
     local ns, state = createAddon()
     setQuest(state, 101, false)

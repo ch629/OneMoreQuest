@@ -4,6 +4,14 @@ What changed in each version of OneMoreQuest. A release takes its notes from its
 
 ## 0.21.2
 
+**New**
+
+- With Forever Leveling BiS, active quests and their reward items show the spec or profile icon for gear upgrades; when there is a choice, the best selectable upgrade is marked using your main or strongest off-spec gain. Older versions without icons show + and * instead. Settings, Integrations can turn this off.
+
+**Changed**
+
+- With Forever Leveling BiS, reward tooltips name the off-spec when available, and pointing at a marked quest explains the upgrade.
+
 **Fixed**
 
 - A second row of rewards no longer peeks out under the first before you scroll.

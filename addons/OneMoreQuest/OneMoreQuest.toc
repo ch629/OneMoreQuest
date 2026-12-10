@@ -15,7 +15,7 @@
 ## Category-zhTW: 任務
 ## X-License: GPL-3.0
 ## Dependencies: QuestieDB
-## OptionalDeps: TnnysMobLoot, Auctionator, TomTom, AzerothCesky, WowfCZ, Spoken, Spoken_Quests, ForeverDungeonJournal
+## OptionalDeps: TnnysMobLoot, Auctionator, TomTom, AzerothCesky, WowfCZ, Spoken, Spoken_Quests, ForeverDungeonJournal, ForeverLevelingBiS
 ## SavedVariables: OneMoreQuestDB
 ## IconTexture: Interface\AddOns\OneMoreQuest\Media\Logo64
 
@@ -62,6 +62,7 @@ Loot\Prices.lua
 Loot\Loot.lua
 Loot\Drops.lua
 Loot\Profit.lua
+Integrations\ForeverLevelingBiS.lua
 Loot\KillCounter.lua
 UI\GiverTooltip.lua
 UI\StarterTooltip.lua
