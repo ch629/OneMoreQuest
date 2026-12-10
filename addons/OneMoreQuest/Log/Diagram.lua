@@ -887,7 +887,7 @@ local function createPage()
     page.canvas.frame:SetPoint("TOPLEFT", host, "TOPLEFT", 0, -Style.PAGE_TOP - 2)
     page.canvas.frame:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, BAR_HEIGHT + 2)
     page.header = QuestPage.createPageHeader(host, 0)
-    page.rewards = QuestPage.createRewardsBlock(host, 0)
+    page.rewards = QuestPage.createRewardsBlock(host, 0, page.canvas)
     page.canvas.handleScroll = function(scroll, maxScroll)
         withPage(QuestPage.followPageScroll, scroll, maxScroll)
     end

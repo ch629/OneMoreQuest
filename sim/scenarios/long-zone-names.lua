@@ -29,7 +29,6 @@ addon.Model.compose = function(...)
 end
 key("M")
 wait(1)
-expectText("Venture Co. Operations", "the longest zone name, as much as fits")
 expectText("2 ready", "the counts still there")
 saveScene("long-names")
 -- The list's own heading (the tracker shows the full name too, behind the window)
@@ -40,6 +39,14 @@ for _, region in ipairs({ addon.Log.getListCanvas().content:GetRegions() }) do
     end
 end
 expect(heading ~= nil and heading:IsTruncated(), "the longest name is cut short in the list")
+local rendered
+for _, item in ipairs(require("scene").export()) do
+    if heading and item.k == "s" and item.i == require("widgets").state[heading].id then
+        rendered = item.lines[1]
+    end
+end
+local prefix = rendered and rendered:match("^(.+)%.%.%.$")
+expect(prefix and LONGEST_ZONE:sub(1, #prefix) == prefix, "the list draws the name with an ellipsis")
 if heading then
     hover(heading)
 end

@@ -2,6 +2,13 @@
 
 What changed in each version of OneMoreQuest. A release takes its notes from its own section here.
 
+## 0.21.2
+
+**Fixed**
+
+- A second row of rewards no longer peeks out under the first before you scroll.
+- The mouse wheel over a quest's rewards scrolls its page too, so more reward choices can rise into view.
+
 ## 0.21.1
 
 **New**

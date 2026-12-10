@@ -87,7 +87,7 @@ end
 local function acquireRewardIcon(index)
     local button = State.rewardsBlock.icons[index]
     if not button then
-        button = CreateFrame("Button", nil, State.rewardsBlock)
+        button = CreateFrame("Button", nil, State.rewardsBlock.strip)
         button:SetSize(REWARD_ICON_SIZE, REWARD_ICON_SIZE)
         local edge = button:CreateTexture(nil, "BACKGROUND")
         edge:SetAllPoints(button)
@@ -128,7 +128,7 @@ end
 local function acquireRewardText(index)
     local text = State.rewardsBlock.texts[index]
     if not text then
-        text = ns.Widgets.createFontString(State.rewardsBlock, "ARTWORK", "GameFontHighlight")
+        text = ns.Widgets.createFontString(State.rewardsBlock.strip, "ARTWORK", "GameFontHighlight")
         State.rewardsBlock.texts[index] = text
     end
     return text
@@ -280,7 +280,7 @@ do
 end
 
 ---Builds the block from the game's own pieces: the header with its flourishes, the dark tile, the bottom edge.
-local function createRewardsBlock(parent, pageLeft)
+local function createRewardsBlock(parent, pageLeft, page)
     local block = CreateFrame("Frame", nil, parent)
     block:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", pageLeft, BAR_HEIGHT)
     block:SetPoint("BOTTOMRIGHT", parent, "BOTTOMLEFT", pageLeft + PAGE_CONTENT_WIDTH, BAR_HEIGHT)
@@ -309,12 +309,23 @@ local function createRewardsBlock(parent, pageLeft)
     block.title = title -- named again at each drawing, in the language of the moment
     block.icons, block.texts = {}, {}
     block.fullHeight, block.peekHeight = 0, 0
+    -- Keep the original row pitch while clipping the next row out of the bottom padding.
+    block.strip = CreateFrame("Frame", nil, block)
+    block.strip:SetPoint("TOPLEFT", block, "TOPLEFT")
+    block.strip:SetPoint("BOTTOMRIGHT", block, "BOTTOMRIGHT", 0, block.bottomHeight - REWARD_GAP)
+    if block.strip.SetClipsChildren then
+        block.strip:SetClipsChildren(true)
+    end
     -- It grows upward over the end of the page, showing only as much of itself as its height allows
     if block.SetClipsChildren then
         block:SetClipsChildren(true)
     end
     block:SetFrameLevel((parent:GetFrameLevel() or 1) + 30)
     block:EnableMouse(true) -- the page under the risen block must not take its clicks
+    block:EnableMouseWheel(true)
+    block:SetScript("OnMouseWheel", function(_, delta)
+        page.frame:GetScript("OnMouseWheel")(page.frame, delta)
+    end)
     block:Hide()
     return block
 end
